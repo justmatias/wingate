@@ -1,6 +1,6 @@
 [project]
 name = "wingate"
-version = "0.0.0"
+version = "0.0.1"
 description = "Make heavy commands from AI coding agents wait their turn on Windows."
 readme = "README.md"
 license = "MIT"
