@@ -57,6 +57,8 @@ fix = true
 lint.extend-select = ["T20"]
 
 [tool.pylint]
+# CI lints on Linux, which lacks these.
+ignored-modules = ["msvcrt", "winreg"]
 disable = [
   "missing-docstring",
   "too-few-public-methods",
