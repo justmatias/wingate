@@ -12,6 +12,11 @@ dependencies = []
 [project.urls]
 repository = "https://github.com/justmatias/wingate"
 
+[project.scripts]
+wingate = "wingate.cli:main"
+wingate-hook = "wingate.hook:main"
+wingate-guard = "wingate.guard:main"
+
 [dependency-groups]
 dev = [
     "poethepoet>=0.49.0",
@@ -36,6 +41,8 @@ testpaths = ["tests"]
 
 [tool.coverage.run]
 source = ["wingate"]
+# Most tests run `wingate` as a real process.
+patch = ["subprocess"]
 
 [tool.coverage.report]
 fail_under = 80
