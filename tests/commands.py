@@ -19,6 +19,9 @@ HEAVY_IN_BOTH = [
     "jest>out.txt",
     "pnpm --filter app test",
     "npm --prefix x test",
+    "npm run -w packages/a test",
+    "npm exec -w packages/a -- jest",
+    "pnpm -w test",
     "npx -p typescript tsc",
 ]
 HEAVY_IN_BASH = [
@@ -134,6 +137,7 @@ UNSURE = [
     "npm exec -- rm x && npm test",
     "npm exec -c 'rm x' jest",
     "pnpm -w remove eslint && npx jest",
+    "npm -w test publish && npm test",
     'cd "C:\\a\\"; npx jest',
 ]
 JOINED_IN_BOTH = [

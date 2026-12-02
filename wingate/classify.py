@@ -181,11 +181,13 @@ def strip_prefixes(words: list[str]) -> list[str]:
     return words
 
 
-def drop_options(words: list[str]) -> list[str]:
+def drop_options(words: list[str], program: str = "") -> list[str]:
+    # pnpm has `-w` too, but there it takes no value.
+    with_value = _OPTIONS_WITH_VALUE | ({"-w"} if program == "npm" else set())
     return [
         word
         for before, word in zip(["", *words], words, strict=False)
-        if not word.startswith("-") and before not in _OPTIONS_WITH_VALUE
+        if not word.startswith("-") and before not in with_value
     ]
 
 
@@ -216,7 +218,7 @@ def is_heavy_command(  # pylint: disable=too-many-return-statements
 
 
 def _is_heavy_package_command(program: str, arguments: list[str]) -> bool:
-    words = drop_options(arguments)
+    words = drop_options(arguments, program)
     if not words:
         return False
     action, rest = words[0], words[1:]

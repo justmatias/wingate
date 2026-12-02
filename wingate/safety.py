@@ -101,7 +101,7 @@ def _is_known_tool(words: list[str]) -> bool:
 def _is_known_package_command(program: str, arguments: list[str]) -> bool:
     if any(word.startswith(_OPTIONS_THAT_RUN_TEXT) for word in arguments):
         return False
-    words = drop_options(arguments)
+    words = drop_options(arguments, program)
     if program in _RUNNERS:
         return _is_known_run(arguments, words)
     if words[:1] in (["exec"], ["dlx"]):
