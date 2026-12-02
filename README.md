@@ -83,9 +83,10 @@ The last one left 117 MB of commit free on the whole PC. Set `maxWorkers: 2` in 
 Wingate never approves a command for you. Agents check their rules against the command that the hook returns, so a rewritten command could slip past a rule. This is how Wingate handles that:
 
 - **Rules that forbid a command, or ask about it:** if one may match, the hook leaves the command unchanged. The agent applies its rule, and the command skips the queue.
+- **Commands that also do other things,** such as `rm -rf dist && npm test`: the hook leaves them unchanged too, because hiding the first part could skip a safety prompt. Only known-harmless parts, such as `cd`, `tail` or `npm ci`, may join a heavy one. The agent is told to run the heavy part on its own next time.
 - **Rules that allow a command,** such as `Bash(npx jest:*)`: they do not match the rewritten command, so the agent may ask you again.
 - **Never allow every `wingate` command.** That would allow any command at all.
-- **Rules that the hook cannot see,** such as those from a command-line option, are not checked.
+- **Rules that the hook cannot see,** such as those from a command-line option or the Windows registry, are not checked.
 
 Approval prompts show the encoded command, followed by a comment with the original.
 

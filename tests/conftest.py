@@ -188,6 +188,8 @@ def _put_wingate_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
         {"deny": ["Read(./secrets/**)"]},
         {"deny": ["Edit(**)"]},
         {"deny": 1},
+        {"deny": ["*"]},
+        {"deny": ["Read(.en[v])"]},
     ]
 )
 def matching_claude_permissions(request: pytest.FixtureRequest) -> dict[str, object]:
@@ -199,6 +201,7 @@ def matching_claude_permissions(request: pytest.FixtureRequest) -> dict[str, obj
     params=[
         'prefix_rule(pattern=["npx", "jest"], decision="forbidden")',
         'prefix_rule(pattern=["npx", ["tsc", "jest"]], decision="prompt")',
+        'prefix_rule(["npx", "jest"], "forbidden")',
         'prefix_rule(pattern=words, decision="prompt")',
         'prefix_rule(pattern=["npx", word], decision=choice)',
         "not a rule (",
@@ -313,3 +316,18 @@ def installation(
     options = ("-NoGuard", "-ClaudeHook", "-CodexHook", "-Python", python)
     run_installer("install.ps1", *options)
     return installation_place
+
+
+@pytest.fixture(params=commands.UNSURE_IN_BASH)
+def unsure_bash_command(request: pytest.FixtureRequest) -> str:
+    return str(request.param)
+
+
+@pytest.fixture(params=commands.UNSURE_IN_POWERSHELL)
+def unsure_powershell_command(request: pytest.FixtureRequest) -> str:
+    return str(request.param)
+
+
+@pytest.fixture(params=commands.JOINED_IN_BOTH)
+def joined_command(request: pytest.FixtureRequest) -> str:
+    return str(request.param)

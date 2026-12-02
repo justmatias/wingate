@@ -98,18 +98,23 @@ def _quote_for_batch(argument: str) -> str:
 def prepare_shell_command(shell_name: str, command: str) -> StartableCommand:
     shell, program = _choose_shell(shell_name)
     if shell is Shell.BASH:
-        arguments = ["-c", command]
+        command_line = f'"{program}" -c {_quote_for_bash(command)}'
     else:
-        arguments = [
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
+        options = ["-NoProfile", "-NonInteractive", "-Command"]
+        command_line = subprocess.list2cmdline([
+            str(program),
+            *options,
             command + _KEEP_EXIT_CODE,
-        ]
-    command_line = subprocess.list2cmdline([str(program), *arguments])
+        ])
     if len(command_line) >= LONGEST_COMMAND_LINE:
         raise CommandError("the command is too long for Windows", 2)
     return StartableCommand(command, str(program), command_line)
+
+
+def _quote_for_bash(text: str) -> str:
+    # Git Bash halves every pair of backslashes, not only those before a quote.
+    escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
 
 
 def _choose_shell(shell_name: str) -> tuple[Shell, Path]:

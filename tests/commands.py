@@ -17,6 +17,9 @@ HEAVY_IN_BOTH = [
     "(cd a; npm test) 2>&1 | tail -5",
     "echo start # comment\nnpx tsc",
     "jest>out.txt",
+    "pnpm --filter app test",
+    "npm --prefix x test",
+    "npx -p typescript tsc",
 ]
 HEAVY_IN_BASH = [
     "cd services/api && npm test",
@@ -76,4 +79,38 @@ LIGHT_IN_POWERSHELL = [
     'echo "a""; npx jest"',
     "<# \nnpx jest\n#> echo hi",
     "Select-String jest package.json",
+]
+
+UNSURE_IN_BASH = [
+    "rm -rf dist && npm run build",
+    "npx jest && git push --force",
+    'echo "$(rm -rf x)"; npx jest',
+    "echo `rm -rf x`; npx jest",
+    "cat <<<EOF\nrm -rf x\nEOF\nnpx jest",
+    "bash <<EOF\nrm -rf x\nEOF\nnpx jest",
+    "echo $'\\''; rm -rf x; echo ''; npx jest",
+    "diff <(rm -rf x) a; npx jest",
+    "npx jest > ../out.txt",
+    "npx jest >> out.txt 2>&1",
+    "exec -a jest rm -rf x; npx jest",
+    "npx --call='rm -rf x' jest",
+    "npx jest | xargs rm",
+    "npx jest; $PROGRAM -rf x",
+]
+UNSURE_IN_POWERSHELL = [
+    "Remove-Item -Recurse -Force dist; npm run build",
+    'echo "$(rm x)"; npx jest',
+    "echo a\\; rm x; npx jest",
+    "echo \"a\u201d; rm x; '\u201d'; npx jest",
+    "$x = [IO.File]::Delete('x'); npx jest",
+    "if ($true) { rm x }; npx jest",
+    "npx jest > out.txt",
+    "echo @'\nx\n'@; npx jest",
+]
+JOINED_IN_BOTH = [
+    "cd app && npm ci && npm test",
+    "cd app; npx jest 2>&1 | tail -20",
+    "npx tsc --noEmit 2>/dev/null; echo done",
+    "npx jest 2>$null | Select-Object -Last 5",
+    "pnpm --filter app test; exit 1",
 ]

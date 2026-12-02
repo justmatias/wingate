@@ -74,7 +74,12 @@ if (Test-Path $destination) {
     }
 }
 if ($Purge) {
-    if (Test-Path $stateFolder) { Remove-Item $stateFolder -Recurse -Force }
+    # WINGATE_HOME could be a folder that holds other files too.
+    foreach ($name in 'slots', 'waiting', 'line', 'config.json', 'log.jsonl', 'guard.jsonl', 'guard.lock') {
+        $item = Join-Path $stateFolder $name
+        if (Test-Path $item) { Remove-Item $item -Recurse -Force }
+    }
+    if ((Test-Path $stateFolder) -and -not (Get-ChildItem $stateFolder -Force)) { Remove-Item $stateFolder }
     Write-Output 'Removed Wingate, its settings and its logs.'
 }
 else {

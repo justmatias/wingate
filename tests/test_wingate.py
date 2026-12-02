@@ -170,9 +170,11 @@ def test_decoded_command_is_logged_when_encoded(home: Path) -> None:
 
 
 def test_text_survives_when_bash_runs_it() -> None:
-    command = """printf '%s|' /c/x "a  'b'" é '%PATH%' 'x&y^z' '$HOME'; exit 7"""
+    command = (
+        """printf '%s|' /c/x "a  'b'" é '%PATH%' 'x&y^z' '$HOME' 'x\\\\.y\\'; exit 7"""
+    )
     result = run_wingate("--shell", "bash", "--encoded", encode_command(command))
-    assert result.stdout == "/c/x|a  'b'|é|%PATH%|x&y^z|$HOME|"
+    assert result.stdout == "/c/x|a  'b'|é|%PATH%|x&y^z|$HOME|x\\\\.y\\|"
     assert result.returncode == 7
 
 

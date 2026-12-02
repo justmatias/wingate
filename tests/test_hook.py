@@ -22,7 +22,7 @@ pytestmark = pytest.mark.usefixtures(
 def test_claude_command_is_rewritten_when_heavy(tmp_path: Path) -> None:
     answer = hook.answer_claude(build_event("npx jest", tmp_path))
     assert read_rewritten_command(answer) == (
-        "wingate --shell bash --encoded bnB4IGplc3Q= # npx jest"
+        "wingate --shell bash --encoded bnB4IGplc3Q= # npx jest [queued]"
     )
 
 
@@ -46,7 +46,7 @@ def test_powershell_is_used_when_claude_uses_it(tmp_path: Path) -> None:
 
 
 def test_command_survives_when_encoded(tmp_path: Path) -> None:
-    command = "cd '/c/a b'\r\nnpx jest \"é 'x'\" # \u2713 %PATH% \\"
+    command = "cd '/c/a b'\r\nnpx jest \"é 'x'\" # \u2713 %PATH% \\\\"
     answer = hook.answer_claude(build_event(command, tmp_path))
     assert decode_rewritten_command(answer) == command
 
@@ -55,13 +55,14 @@ def test_rewritten_command_is_one_line_when_original_has_several(
     tmp_path: Path,
 ) -> None:
     answer = hook.answer_claude(build_event("cd a\r\nnpx jest", tmp_path))
-    assert read_rewritten_command(answer).endswith(" # cd a\\nnpx jest")
+    assert read_rewritten_command(answer).endswith(" # cd a\\nnpx jest [queued]")
 
 
 def test_codex_command_is_rewritten_when_heavy(tmp_path: Path) -> None:
     answer = hook.answer_codex(build_event("npx jest", tmp_path))
     assert read_rewritten_command(answer) == (
-        "wingate --shell auto --encoded bnB4IGplc3Q=; exit $LASTEXITCODE # npx jest"
+        "wingate --shell auto --encoded bnB4IGplc3Q=; exit $LASTEXITCODE "
+        "# npx jest [queued]"
     )
     assert read_hook_output(answer)["permissionDecision"] == "allow"
 
@@ -83,6 +84,49 @@ def test_command_is_unchanged_when_it_bypasses_the_queue(
 ) -> None:
     event = build_event(f"{bypass} npx jest", tmp_path)
     assert hook.answer_claude(event) is None
+
+
+def test_bash_command_is_not_rewritten_when_it_has_other_parts(
+    tmp_path: Path, unsure_bash_command: str
+) -> None:
+    event = build_event(unsure_bash_command, tmp_path)
+    for answer in (hook.answer_claude(event), hook.answer_codex(event)):
+        assert "updatedInput" not in json.dumps(answer)
+        assert "permissionDecision" not in json.dumps(answer)
+
+
+def test_powershell_command_is_not_rewritten_when_it_has_other_parts(
+    tmp_path: Path, unsure_powershell_command: str
+) -> None:
+    event = build_event(unsure_powershell_command, tmp_path, "PowerShell")
+    assert "updatedInput" not in json.dumps(hook.answer_claude(event))
+    event = build_event(unsure_powershell_command, tmp_path)
+    assert "updatedInput" not in json.dumps(hook.answer_codex(event))
+
+
+def test_agent_is_advised_when_command_has_other_parts(tmp_path: Path) -> None:
+    event = build_event("rm -rf dist && npm run build", tmp_path)
+    for answer in (hook.answer_claude(event), hook.answer_codex(event)):
+        assert "Next time" in str(read_hook_output(answer)["additionalContext"])
+
+
+def test_command_is_rewritten_when_other_parts_are_harmless(
+    tmp_path: Path, joined_command: str
+) -> None:
+    for answer in (hook.answer_claude, hook.answer_codex):
+        rewritten = answer(build_event(joined_command, tmp_path))
+        assert decode_rewritten_command(rewritten) == joined_command
+
+
+def test_command_is_unchanged_when_rule_is_in_the_opened_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "project"
+    (project / ".claude").mkdir(parents=True)
+    settings = {"permissions": {"deny": ["Bash(npx jest:*)"]}}
+    (project / ".claude" / "settings.json").write_text(json.dumps(settings), "utf-8")
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
+    assert hook.answer_claude(build_event("npx jest", tmp_path / "other")) is None
 
 
 def test_command_is_unchanged_when_session_disables_wingate(
@@ -133,7 +177,7 @@ def test_command_is_unchanged_when_any_powershell_rule_exists(
 ) -> None:
     settings = {"permissions": {"deny": ["PowerShell(Remove-Item:*)"]}}
     (claude_home / "settings.json").write_text(json.dumps(settings), "utf-8")
-    event = build_event("rm x; npx jest", tmp_path, "PowerShell")
+    event = build_event("npx jest", tmp_path, "PowerShell")
     assert hook.answer_claude(event) is None
 
 

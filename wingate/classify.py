@@ -24,10 +24,48 @@ _WRAPPERS = {"env", "time", "exec", "nice", "command", "nohup", "timeout"}
 _SHELL_KEYWORDS = {"if", "then", "else", "elif", "while", "until", "do", "!", "{"}
 _HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1")
 _HERE_STRING = re.compile(r"@(['\"])[ \t]*\r?\n")
+_REDIRECT_WITHOUT_FILE = re.compile(
+    r">?\s*(&\d|(/dev/null|\$null|nul)(?=[\s;&|)]|$))", re.IGNORECASE
+)
+# Options of npm and pnpm whose value is the next word.
+_OPTIONS_WITH_VALUE = {
+    "--filter", "-F", "--prefix", "--dir", "-C", "--cwd", "--workspace", "-w",
+    "--package", "-p",
+}  # fmt: skip
+# Syntax that can hide a command from the splitter.
+_HIDING_SYNTAX = {
+    Shell.BASH: re.compile(r"\$[('{]|`|<<|[<>]\("),
+    Shell.POWERSHELL: re.compile("\\$\\(|@['\"]|[\u2018-\u201f]"),
+}
+_HARMLESS_PROGRAMS = {
+    "cd", "chdir", "pushd", "popd", "set-location", "sl", "pwd", "get-location",
+    "echo", "printf", "write-output", "write-host", "export", "true", "false", ":",
+    "exit", "ls", "dir", "get-childitem", "cat", "get-content", "head", "tail",
+    "grep", "findstr", "select-string", "select-object", "select", "out-string",
+    "out-null", "out-host", "measure-object", "wc", "sleep", "start-sleep", "date",
+    "get-date", "test", "[", "}", "fi", "done", "$?", "$lastexitcode", "$true",
+}  # fmt: skip
+_PACKAGE_MANAGERS = {"npm", "npx", "pnpm", "pnpx", "yarn", "bun", "bunx"}
+_HARMLESS_PACKAGE_ACTIONS = {"ci", "install", "i", "run", "run-script"}
 
 
 def is_heavy(command: str, shell: Shell) -> bool:
     return any(_is_heavy_command(words) for words in split_commands(command, shell))
+
+
+def has_only_known_parts(command: str, shell: Shell) -> bool:
+    """Tell whether every part of a command is heavy, or known to be harmless.
+
+    Agents ask before some commands, such as a forced delete. A rewritten command
+    hides its parts from them, so it must not have a part they might ask about.
+    """
+    if _HIDING_SYNTAX[shell].search(command):
+        return False
+    splitter = _Splitter(command, shell)
+    commands = splitter.split()
+    return not splitter.writes_file and all(
+        _is_known_command(words) for words in commands
+    )
 
 
 def split_commands(text: str, shell: Shell) -> list[list[str]]:
@@ -49,6 +87,7 @@ class _Splitter:  # pylint: disable=too-many-instance-attributes
         self._words: list[str] = []
         self._word: str | None = None
         self._heredoc_ends: list[str] = []
+        self.writes_file = False
 
     def split(self) -> list[list[str]]:
         while self._position < len(self._text):
@@ -69,10 +108,20 @@ class _Splitter:  # pylint: disable=too-many-instance-attributes
             self._end_command()
             if character == "\n":
                 self._skip_heredocs()
-        elif character.isspace() or character in "<>":
+        elif character == ">":
+            self._end_word()
+            self._read_redirect()
+        elif character.isspace() or character == "<":
             self._end_word()
         else:
             self._append(character)
+
+    def _read_redirect(self) -> None:
+        target = _REDIRECT_WITHOUT_FILE.match(self._text, self._position)
+        if target is None:
+            self.writes_file = True
+        else:
+            self._position = target.end()
 
     def _append(self, text: str) -> None:
         self._word = (self._word or "") + text
@@ -93,7 +142,8 @@ class _Splitter:  # pylint: disable=too-many-instance-attributes
         rest = self._text[self._position :]
         if self._is_bash:
             heredoc = _HEREDOC.match(rest)
-            if heredoc is None or rest.startswith("<<<"):
+            before = self._text[max(self._position - 1, 0) : self._position]
+            if heredoc is None or before == "<":
                 return False
             self._heredoc_ends.append(heredoc[2])
             self._position += heredoc.end()
@@ -176,7 +226,30 @@ def _strip_prefixes(words: list[str]) -> list[str]:
 
 
 def _drop_options(words: list[str]) -> list[str]:
-    return [word for word in words if not word.startswith("-")]
+    return [
+        word
+        for before, word in zip(["", *words], words, strict=False)
+        if not word.startswith("-") and before not in _OPTIONS_WITH_VALUE
+    ]
+
+
+def _is_known_command(words: list[str]) -> bool:
+    command = _strip_prefixes(words)
+    prefixes = words[: len(words) - len(command)]
+    # An option of a wrapper could take the next word, so the program is unsure.
+    if any(word.startswith("-") for word in prefixes):
+        return False
+    if not command:
+        return True
+    program, arguments = _read_program_name(command[0]), command[1:]
+    if program in _PACKAGE_MANAGERS:
+        # npx and npm can run any text as a command.
+        if any(word == "-c" or word.startswith("--call") for word in arguments):
+            return False
+        action = next(iter(_drop_options(arguments)), "")
+        if program not in {"npx", "pnpx", "bunx"}:
+            return action in _HARMLESS_PACKAGE_ACTIONS or _is_heavy_command(command)
+    return program in _HARMLESS_PROGRAMS or _is_heavy_command(command)
 
 
 def _is_heavy_command(  # pylint: disable=too-many-return-statements

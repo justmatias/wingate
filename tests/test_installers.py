@@ -69,6 +69,15 @@ def test_settings_and_logs_go_when_uninstalled_with_purge(
     assert not installation.state.exists()
 
 
+def test_other_files_stay_when_uninstalled_with_purge(
+    installation: Installation, run_installer: Callable[..., None]
+) -> None:
+    other = installation.state / "mine.txt"
+    other.touch()
+    run_installer("uninstall.ps1", "-Purge")
+    assert list(installation.state.iterdir()) == [other]
+
+
 def test_guard_runs_at_once_when_installed_with_it(
     installation: Installation, run_installer: Callable[..., None]
 ) -> None:

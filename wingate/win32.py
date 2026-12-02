@@ -298,7 +298,7 @@ def start_in_job(
     try:
         job.add(process)
         _resume_threads(process.pid)
-    except OSError:
+    except BaseException:
         process.kill()
         process.wait()
         raise

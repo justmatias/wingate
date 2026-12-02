@@ -100,12 +100,14 @@ class Queue:
             while True:
                 settings = read_settings(self._home)
                 memory = read_memory()
+                # Ask this first: only the first in line can start after the count.
+                first = is_first()
                 taken = sum(
                     self._is_slot_taken(index) for index in range(settings.slots)
                 )
                 # With nothing running, waiting for memory could last forever.
                 has_memory = taken == 0 or _has_enough_memory(memory, settings)
-                if has_memory and is_first():
+                if first and has_memory:
                     slot = self._lock_free_slot(settings.slots)
                     if slot is not None:
                         return slot

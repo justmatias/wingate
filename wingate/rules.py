@@ -35,7 +35,11 @@ def _list_claude_settings(folder: Path) -> Iterator[Path]:
     yield home / "remote-settings.json"
     yield managed / "managed-settings.json"
     yield from sorted((managed / "managed-settings.d").glob("*.json"))
-    for project in (folder, *folder.parents):
+    folders = [folder]
+    # The agent may have changed folder since its project was opened.
+    if project_folder := os.environ.get("CLAUDE_PROJECT_DIR"):
+        folders.append(Path(project_folder))
+    for project in (path for item in folders for path in (item, *item.parents)):
         yield project / ".claude" / "settings.json"
         yield project / ".claude" / "settings.local.json"
 
@@ -50,11 +54,13 @@ def _read_claude_rules(path: Path) -> Iterator[str]:
 def _may_match_claude(rule: str, command: str, shell: Shell) -> bool:
     parsed = _CLAUDE_RULE.fullmatch(rule.strip())
     if parsed is None:
-        return False
-    tool, pattern = parsed[1], parsed[2]
+        return True
+    tool, pattern = parsed[1], parsed[2] or ""
+    if "[" in pattern and tool in _FILE_TOOLS:
+        return True
     if tool in _FILE_TOOLS:
         # A shell command can read or write the file too.
-        parts = re.split(r"[\\/*?]+", pattern or "")
+        parts = re.split(r"[\\/*?]+", pattern)
         names = [part for part in parts if part not in {"", ".", "~"}]
         return not names or _contains_all(command, names[-1:])
     if tool == "PowerShell" and shell is Shell.POWERSHELL:
@@ -63,17 +69,22 @@ def _may_match_claude(rule: str, command: str, shell: Shell) -> bool:
     if tool != "Bash" or shell is not Shell.BASH:
         return False
     # Each piece between wildcards must appear in a command that the rule matches.
-    return _contains_all(command, (pattern or "").removesuffix(":*").split("*"))
+    return _contains_all(command, pattern.removesuffix(":*").split("*"))
 
 
 def may_match_codex_rule(command: str, folder: Path) -> bool:
     home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
     program_data = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData"))
+    system = program_data / "OpenAI" / "Codex"
     try:
-        requirements = program_data / "OpenAI" / "Codex" / "requirements.toml"
+        requirements = system / "requirements.toml"
         if requirements.exists() and "prefix_rules" in requirements.read_text("utf-8"):
             return True
-        rule_folders = [home, *(path / ".codex" for path in (folder, *folder.parents))]
+        rule_folders = [
+            home,
+            system,
+            *(path / ".codex" for path in (folder, *folder.parents)),
+        ]
         for rule_folder in rule_folders:
             for path in (rule_folder / "rules").glob("*.rules"):
                 tree = ast.parse(path.read_text(encoding="utf-8-sig"))
@@ -89,6 +100,8 @@ def _may_match_codex(node: ast.AST, command: str) -> bool:
         return False
     if not isinstance(node.func, ast.Name) or node.func.id != "prefix_rule":
         return False
+    if node.args:
+        return True
     arguments = {keyword.arg: keyword.value for keyword in node.keywords}
     decision = arguments.get("decision", ast.Constant("allow"))
     if isinstance(decision, ast.Constant) and decision.value == "allow":
