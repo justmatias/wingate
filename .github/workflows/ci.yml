@@ -57,11 +57,35 @@ jobs:
         with:
           mode: full
 
+  security:
+    name: Dependency vulnerability scan (Python ${{ matrix.python-version }})
+    # Windows, because pip-audit skips packages that other systems do not install.
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-python-env
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      # `pip-audit --local` would audit pip-audit's own environment, not uv.lock.
+      - name: Run pip-audit on the locked dependencies
+        shell: bash
+        run: |
+          requirements="$RUNNER_TEMP/requirements-audit.txt"
+          uv export --locked --all-groups --no-emit-project --format requirements-txt -o "$requirements"
+          uvx pip-audit -r "$requirements" --disable-pip --require-hashes
+
   versioning:
     name: Versioning
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [tests, static-checks, rulepack]
+    needs: [tests, static-checks, rulepack, security]
     permissions:
       contents: write
     concurrency:
