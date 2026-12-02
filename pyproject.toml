@@ -17,6 +17,7 @@ dev = [
     "poethepoet>=0.49.0",
     "pre-commit>=4",
     "pytest",
+    "pytest-cov",
 ]
 
 [build-system]
@@ -28,10 +29,18 @@ packages = ["wingate"]
 
 [tool.poe.tasks]
 lint = { cmd = "pre-commit run --all-files", help = "The pre-commit hooks on every file", env = { SKIP = { default = "no-commit-to-branch" } } }
-test = { cmd = "pytest -q", help = "All tests" }
+test = { cmd = "pytest -q --cov", help = "All tests, with coverage" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["wingate"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_covered = true
 
 [tool.ruff]
 line-length = 88
