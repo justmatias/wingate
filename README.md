@@ -1,11 +1,108 @@
 # Wingate
 
-Wingate lets many AI coding agents work on one Windows PC without using up its memory. Heavy commands, such as tests and builds, wait their turn.
+Wingate lets many AI coding agents work on one Windows PC without using up its memory. Heavy commands, such as tests and builds, wait their turn. Editing files never waits.
 
-Nothing is built yet. The plan is in [the spec](https://github.com/justmatias/wingate/issues/2).
+| Part | Job |
+|---|---|
+| `wingate` | Makes a heavy command wait for a free slot, then runs it. |
+| `wingate-hook` | Sends heavy commands from Claude Code and Codex to `wingate`. |
+| `wingate-guard` | Stops the biggest test or build process when memory is almost gone. |
 
-To work on it, see [CONTRIBUTING.md](CONTRIBUTING.md).
+## Install
+
+You need Windows on x64 and Python 3.11 or newer. The installer downloads one small build tool, so you need a network connection.
+
+```powershell
+git clone https://github.com/justmatias/wingate
+cd wingate
+powershell -ExecutionPolicy Bypass -File install.ps1 -ClaudeHook -CodexHook
+```
+
+| Option | Effect |
+|---|---|
+| `-ClaudeHook` | Add the hook to Claude Code. A backup of its settings is made first. |
+| `-CodexHook` | Add the hook to Codex. A backup of its settings is made first. |
+| `-ClaudeConfigDir <folder>` | Add the hook to one more Claude folder, such as a profile. |
+| `-CodexHome <folder>` | Add the hook to one more Codex folder. |
+| `-NoGuard` | Do not start the guard at login. |
+| `-Python <path>` | Use this Python. |
+
+Then open a new terminal. For Codex, also type `/hooks` in Codex, review the Wingate hook and trust it. Codex ignores the hook until you do.
+
+Run the same command again to update. Remove Wingate with `uninstall.ps1`. It takes the same folder options, and `-Purge` also deletes your settings and logs.
+
+## Use
+
+The hook does the work for you. You can also start a command yourself:
+
+```text
+wingate npx jest
+wingate status
+```
+
+- **To skip the queue once:** put `WINGATE_BYPASS=1` in the command (`$env:WINGATE_BYPASS='1'` in PowerShell).
+- **To skip it for a whole session:** start the agent with `WINGATE_DISABLE=1` set.
+- **Exit code 75:** the guard stopped the command because memory ran out. It is not a test failure. Retry later.
+- **To see what the guard would stop:** `wingate-guard --once`.
+
+## Settings
+
+They are in `%USERPROFILE%\.wingate\config.json` and apply at once. Set `WINGATE_HOME` before installing to use another folder.
+
+| Setting | Default | Meaning |
+|---|---:|---|
+| `slots` | 2 | Heavy commands running at once |
+| `min_free` | 20 | Free RAM % needed to start |
+| `min_commit_mb` | 1500 | Free commit (MB) needed to start |
+| `warn_below` | 18 | Log a warning below this RAM % |
+| `kill_below` | 10 | The guard acts below this RAM % |
+| `kill_commit_mb` | 512 | The guard acts below this much free commit (MB) |
+| `poll_s` | 1 | Seconds between queue checks |
+| `guard_poll_s` | 2 | Seconds between guard checks |
+| `guard_dry_run` | false | The guard only logs what it would stop |
+
+*Commit* is the memory that Windows has promised to programs. When it runs out, programs fail, even if some RAM is free.
+
+If nothing is running, a command starts even when memory is low. Otherwise it could wait forever.
+
+### Where the defaults come from
+
+Measured on a PC with 16 GB of RAM and 16 logical processors. At rest, it had 21–30% of its RAM and 2.8–4.4 GB of commit free. The projects were small, so measure your own too.
+
+| Command | Most commit used | Biggest process |
+|---|---:|---:|
+| `tsc` on 3,000 types, checking or building | 0.25 GB | 0.25 GB |
+| `jest`, 2 workers | 0.8 GB | 0.4 GB |
+| `jest`, 8 workers | 2.6 GB | 0.35 GB |
+| `jest`, default workers | 4.8 GB | 0.3 GB |
+
+The last one left 117 MB of commit free on the whole PC. Set `maxWorkers: 2` in your Jest settings: it ran just as fast.
+
+## Your agent's permissions
+
+Wingate never approves a command for you. Agents check their rules against the command that the hook returns, so a rewritten command could slip past a rule. This is how Wingate handles that:
+
+- **Rules that forbid a command, or ask about it:** if one may match, the hook leaves the command unchanged. The agent applies its rule, and the command skips the queue.
+- **Commands that also do other things,** such as `rm -rf dist && npm test`: the hook leaves them unchanged too, because hiding the first part could skip a safety prompt. Only known-harmless parts, such as `cd`, `tail` or `npm ci`, may join a heavy one, in simple syntax: no variables, no `$(...)`, no writing to files. The agent is told to run the heavy part on its own next time.
+- **Rules that allow a command,** such as `Bash(npx jest:*)`: they do not match the rewritten command, so the agent may ask you again.
+- **Never allow every `wingate` command.** That would allow any command at all.
+- **Rules that the hook cannot see,** such as those from a command-line option or the Windows registry, are not checked.
+
+Approval prompts show the encoded command, followed by a comment with the original.
+
+In Codex's sandbox, commands wait in line as usual. They are missing from the log, and `wingate status` shows `?` or leaves them out, because the sandbox forbids writing there.
+
+## Known limits
+
+- Memory can run out between two guard checks.
+- The guard stops one process at a time. If a tool starts many, it may need several rounds.
+- Work handed to a Windows service or a scheduled task is not stopped with its command.
+- The queue limits how many commands run, not how big each one is.
+- A `cd` inside a queued command does not change the agent's folder afterwards.
+- Version 1 does not cover WSL, commands inside Docker, other agents' hooks or Windows on ARM.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). Based on [heavy-gate](https://github.com/LautaroAcosta/heavy-gate) by Lautaro Acosta.
+
+To work on Wingate, see [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -24,6 +24,18 @@ The second command turns on the checks that run at each commit.
 
 4. Open a pull request to `main`. Its title must follow [Conventional Commits](https://www.conventionalcommits.org/), such as `fix: handle empty input`.
 
+## Where the code is
+
+| Folder | What it holds |
+|---|---|
+| `wingate/core` | What the programs share: settings, logs and every call to Windows |
+| `wingate/runner` | `wingate`: the queue, and running a command |
+| `wingate/hook` | `wingate-hook`: deciding which commands to queue |
+| `wingate/guard` | `wingate-guard`: watching memory |
+| `wingate/installer` | What `install.ps1` uses to edit an agent's settings |
+
+The other folders may import from `core`, but not from each other. `tests` has the same folders.
+
 ## Versions
 
 Merging to `main` sets the new version and updates the changelog. Never change the version by hand.
