@@ -8,8 +8,9 @@ import shutil
 import sys
 from pathlib import Path
 
-from .classify import Shell, has_only_known_parts, is_heavy
+from .classify import Shell, is_heavy
 from .rules import may_match_claude_rule, may_match_codex_rule
+from .safety import has_only_known_parts
 from .shells import AUTOMATIC_SHELL, LONGEST_COMMAND_LINE, encode_command
 from .state import append_log, find_home
 
@@ -25,8 +26,9 @@ _CONTEXT = (
 )
 _ADVICE = (
     "This command has a heavy part, but did not wait in the `wingate` queue, because "
-    "it also does other things. Next time, run the heavy part as a command of its own "
-    "(no other programs, no file redirection), so that it waits its turn."
+    "it also does other things, or uses shell syntax such as variables or file "
+    "redirection. Next time, run the heavy part as a simple command of its own, so "
+    "that it waits its turn."
 )
 
 
@@ -35,7 +37,7 @@ def answer_claude(event: dict[str, object]) -> dict[str, object] | None:
     command = _read_command(event)
     if shell is None or command is None or not _should_queue(command, [shell]):
         return None
-    if not has_only_known_parts(command, shell):
+    if not has_only_known_parts(command):
         return _advise(command)
     if may_match_claude_rule(command, shell, _read_folder(event)):
         _log_rule_match(command)
@@ -49,7 +51,7 @@ def answer_codex(event: dict[str, object]) -> dict[str, object] | None:
     is_shell = event.get("tool_name") == "Bash"
     if not is_shell or command is None or not _should_queue(command, list(Shell)):
         return None
-    if not all(has_only_known_parts(command, shell) for shell in Shell):
+    if not has_only_known_parts(command):
         return _advise(command)
     if may_match_codex_rule(command, _read_folder(event)):
         _log_rule_match(command)

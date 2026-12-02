@@ -52,16 +52,18 @@ def _read_claude_rules(path: Path) -> Iterator[str]:
 
 
 def _may_match_claude(rule: str, command: str, shell: Shell) -> bool:
+    if rule.startswith("mcp__"):
+        return False
     parsed = _CLAUDE_RULE.fullmatch(rule.strip())
     if parsed is None:
         return True
     tool, pattern = parsed[1], parsed[2] or ""
-    if "[" in pattern and tool in _FILE_TOOLS:
-        return True
     if tool in _FILE_TOOLS:
         # A shell command can read or write the file too.
         parts = re.split(r"[\\/*?]+", pattern)
-        names = [part for part in parts if part not in {"", ".", "~"}]
+        names = [
+            part for part in parts if part not in {"", ".", "~"} and "[" not in part
+        ]
         return not names or _contains_all(command, names[-1:])
     if tool == "PowerShell" and shell is Shell.POWERSHELL:
         # Claude also matches aliases of the rule's command, so any rule may match.

@@ -318,13 +318,8 @@ def installation(
     return installation_place
 
 
-@pytest.fixture(params=commands.UNSURE_IN_BASH)
-def unsure_bash_command(request: pytest.FixtureRequest) -> str:
-    return str(request.param)
-
-
-@pytest.fixture(params=commands.UNSURE_IN_POWERSHELL)
-def unsure_powershell_command(request: pytest.FixtureRequest) -> str:
+@pytest.fixture(params=commands.UNSURE)
+def unsure_command(request: pytest.FixtureRequest) -> str:
     return str(request.param)
 
 

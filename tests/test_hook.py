@@ -46,7 +46,7 @@ def test_powershell_is_used_when_claude_uses_it(tmp_path: Path) -> None:
 
 
 def test_command_survives_when_encoded(tmp_path: Path) -> None:
-    command = "cd '/c/a b'\r\nnpx jest \"é 'x'\" # \u2713 %PATH% \\\\"
+    command = "cd '/c/a b'\r\nnpx jest \"é 'x'\" 'say \u2713 %PATH% $HOME\\'"
     answer = hook.answer_claude(build_event(command, tmp_path))
     assert decode_rewritten_command(answer) == command
 
@@ -86,22 +86,16 @@ def test_command_is_unchanged_when_it_bypasses_the_queue(
     assert hook.answer_claude(event) is None
 
 
-def test_bash_command_is_not_rewritten_when_it_has_other_parts(
-    tmp_path: Path, unsure_bash_command: str
+def test_command_is_not_rewritten_when_it_may_hide_something(
+    tmp_path: Path, unsure_command: str
 ) -> None:
-    event = build_event(unsure_bash_command, tmp_path)
-    for answer in (hook.answer_claude(event), hook.answer_codex(event)):
-        assert "updatedInput" not in json.dumps(answer)
-        assert "permissionDecision" not in json.dumps(answer)
-
-
-def test_powershell_command_is_not_rewritten_when_it_has_other_parts(
-    tmp_path: Path, unsure_powershell_command: str
-) -> None:
-    event = build_event(unsure_powershell_command, tmp_path, "PowerShell")
-    assert "updatedInput" not in json.dumps(hook.answer_claude(event))
-    event = build_event(unsure_powershell_command, tmp_path)
-    assert "updatedInput" not in json.dumps(hook.answer_codex(event))
+    answers = [
+        hook.answer_claude(build_event(unsure_command, tmp_path)),
+        hook.answer_claude(build_event(unsure_command, tmp_path, "PowerShell")),
+        hook.answer_codex(build_event(unsure_command, tmp_path)),
+    ]
+    assert "updatedInput" not in json.dumps(answers)
+    assert "permissionDecision" not in json.dumps(answers)
 
 
 def test_agent_is_advised_when_command_has_other_parts(tmp_path: Path) -> None:
@@ -185,7 +179,13 @@ def test_command_is_rewritten_when_claude_rules_cannot_match(
     claude_home: Path, tmp_path: Path
 ) -> None:
     permissions = {
-        "deny": ["Bash(rm -rf:*)", "WebFetch", "Read(./.env)", "PowerShell(x)"],
+        "deny": [
+            "Bash(rm -rf:*)",
+            "WebFetch",
+            "Read(./.env)",
+            "PowerShell(x)",
+            "mcp__a-b__c",
+        ],
         "allow": ["Bash(npx jest:*)"],
     }
     settings = {"permissions": permissions}
@@ -218,12 +218,12 @@ def test_answer_is_printed_when_agent_sends_an_event(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    text = json.dumps(build_event("npx jest é", tmp_path)).encode()
+    text = json.dumps(build_event("npx jest 'é'", tmp_path)).encode()
     monkeypatch.setattr(sys, "argv", ["wingate-hook", agent])
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(text)))
     hook.main()
     answer = json.loads(capsys.readouterr().out)
-    assert decode_rewritten_command(answer) == "npx jest é"
+    assert decode_rewritten_command(answer) == "npx jest 'é'"
 
 
 def test_nothing_is_printed_when_event_is_broken(
