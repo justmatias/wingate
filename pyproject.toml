@@ -64,3 +64,23 @@ disallow_untyped_defs = true
 no_implicit_optional = true
 warn_return_any = true
 warn_unused_ignores = true
+
+[tool.semantic_release]
+commit_message = "chore(release): release version {version}"
+allow_zero_version = true
+major_on_zero = false
+version_toml = ["pyproject.toml:project.version"]
+build_command = "uv lock && git add uv.lock"
+
+[tool.semantic_release.branches.main]
+match = "main"
+
+[tool.semantic_release.commit_parser_options]
+allowed_tags = ["build", "chore", "ci", "docs", "feat", "fix", "perf", "refactor", "style", "test"]
+minor_tags = ["feat"]
+patch_tags = ["fix", "perf"]
+# 2 is a patch: types such as docs and chore also bump the version.
+default_bump_level = 2
+
+[tool.semantic_release.remote]
+type = "github"

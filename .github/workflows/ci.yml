@@ -56,3 +56,39 @@ jobs:
       - uses: justmatias/rulepack@v0.18.0
         with:
           mode: full
+
+  versioning:
+    name: Versioning
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [tests, static-checks, rulepack]
+    permissions:
+      contents: write
+    concurrency:
+      group: versioning
+      cancel-in-progress: false
+    steps:
+      # The tip of main, not the pushed commit: an earlier run may have added its
+      # version commit since. A push made with GITHUB_TOKEN does not start CI again.
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-python-env
+        with:
+          python-version: "3.14"
+
+      - name: Bump the version, update the changelog and tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # Commits with a nonconventional message bump nothing, so force a patch for them.
+        run: |
+          bump() {
+            uvx --from python-semantic-release==10.7.0               semantic-release version --no-vcs-release "$@"
+          }
+          bump
+          if ! git describe --exact-match --tags HEAD; then
+            bump --patch
+          fi
