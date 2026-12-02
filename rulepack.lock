@@ -1,0 +1,6 @@
+# Written by `rulepack packs lock`. Commit this file.
+
+[sources.mstack]
+git = "https://github.com/justmatias/mstack"
+ref = "v8.4.0"
+commit = "a3cb63bc9c667b6e9ae2ce47a1f6f5f8798ba095"

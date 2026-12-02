@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests (Python ${{ matrix.python-version }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-python-env
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run tests
+        run: uv run poe test
+
+  static-checks:
+    name: Static checks
+    runs-on: ubuntu-latest
+    steps:
+      # The gitleaks history scan needs every commit.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-python-env
+        with:
+          python-version: "3.14"
+
+      # The rulepack job below checks every file.
+      - name: Run pre-commit on all files
+        env:
+          SKIP: no-commit-to-branch,rulepack-lint
+        run: uv run poe lint
+
+  rulepack:
+    name: rulepack
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: justmatias/rulepack@v0.18.0
+        with:
+          mode: full

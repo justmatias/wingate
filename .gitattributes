@@ -1,0 +1,2 @@
+# LF everywhere: a Windows checkout with core.autocrlf=true would turn files into CRLF.
+* text=auto eol=lf
