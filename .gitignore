@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+build/
+dist/
+
+# Local agent settings
+.claude/settings.local.json
+
+# Coverage, secrets and editors
+.coverage
+.env
+.env.*
+.idea/
+.vscode/

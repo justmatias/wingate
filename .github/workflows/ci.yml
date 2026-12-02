@@ -1,0 +1,118 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests (Python ${{ matrix.python-version }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-python-env
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run tests
+        run: uv run poe test
+
+  static-checks:
+    name: Static checks
+    runs-on: ubuntu-latest
+    steps:
+      # The gitleaks history scan needs every commit.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-python-env
+        with:
+          python-version: "3.14"
+
+      # The rulepack job below checks every file.
+      - name: Run pre-commit on all files
+        env:
+          SKIP: no-commit-to-branch,rulepack-lint
+        run: uv run poe lint
+
+  rulepack:
+    name: rulepack
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: justmatias/rulepack@v0.18.0
+        with:
+          mode: full
+
+  security:
+    name: Dependency vulnerability scan (Python ${{ matrix.python-version }})
+    # Windows, because pip-audit skips packages that other systems do not install.
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-python-env
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      # `pip-audit --local` would audit pip-audit's own environment, not uv.lock.
+      - name: Run pip-audit on the locked dependencies
+        shell: bash
+        run: |
+          requirements="$RUNNER_TEMP/requirements-audit.txt"
+          uv export --locked --all-groups --no-emit-project --format requirements-txt -o "$requirements"
+          uvx pip-audit -r "$requirements" --disable-pip --require-hashes
+
+  versioning:
+    name: Versioning
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [tests, static-checks, rulepack, security]
+    permissions:
+      contents: write
+    concurrency:
+      group: versioning
+      cancel-in-progress: false
+    steps:
+      # The tip of main, not the pushed commit: an earlier run may have added its
+      # version commit since. A push made with GITHUB_TOKEN does not start CI again.
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-python-env
+        with:
+          python-version: "3.14"
+
+      - name: Bump the version, update the changelog and tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # Commits with a nonconventional message bump nothing, so force a patch for them.
+        run: |
+          bump() {
+            uvx --from python-semantic-release==10.7.0               semantic-release version --no-vcs-release "$@"
+          }
+          bump
+          if ! git describe --exact-match --tags HEAD; then
+            bump --patch
+          fi

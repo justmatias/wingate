@@ -1,0 +1,102 @@
+[project]
+name = "wingate"
+version = "0.0.0"
+description = "Make heavy commands from AI coding agents wait their turn on Windows."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Matías Giménez" }]
+requires-python = ">=3.11"
+dependencies = []
+
+[project.urls]
+repository = "https://github.com/justmatias/wingate"
+
+[dependency-groups]
+dev = [
+    "poethepoet>=0.49.0",
+    "pre-commit>=4",
+    "pytest",
+    "pytest-cov",
+]
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["wingate"]
+
+[tool.poe.tasks]
+lint = { cmd = "pre-commit run --all-files", help = "The pre-commit hooks on every file", env = { SKIP = { default = "no-commit-to-branch" } } }
+test = { cmd = "pytest -q --cov", help = "All tests, with coverage" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["wingate"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_covered = true
+
+[tool.ruff]
+line-length = 88
+preview = true
+fix = true
+# T20: no print() left in code; use logging.
+lint.extend-select = ["T20"]
+
+[tool.pylint]
+disable = [
+  "missing-docstring",
+  "too-few-public-methods",
+  "consider-using-assignment-expr",
+  "redefined-outer-name",
+]
+load-plugins = [
+  "pylint.extensions.bad_builtin",
+  "pylint.extensions.code_style",
+  "pylint.extensions.comparison_placement",
+  "pylint.extensions.consider_refactoring_into_while_condition",
+  "pylint.extensions.dunder",
+  "pylint.extensions.eq_without_hash",
+  "pylint.extensions.for_any_all",
+  "pylint.extensions.mccabe",
+  "pylint.extensions.no_self_use",
+  "pylint.extensions.overlapping_exceptions",
+  "pylint.extensions.private_import",
+  "pylint.extensions.redefined_loop_name",
+  "pylint.extensions.set_membership",
+]
+
+[tool.mypy]
+python_version = "3.11"
+# Wingate runs only on Windows; CI type-checks it on Linux.
+platform = "win32"
+disallow_untyped_defs = true
+no_implicit_optional = true
+warn_return_any = true
+warn_unused_ignores = true
+
+[tool.semantic_release]
+commit_message = "chore(release): release version {version}"
+allow_zero_version = true
+major_on_zero = false
+version_toml = ["pyproject.toml:project.version"]
+build_command = "uv lock && git add uv.lock"
+
+[tool.semantic_release.branches.main]
+match = "main"
+
+[tool.semantic_release.commit_parser_options]
+allowed_tags = ["build", "chore", "ci", "docs", "feat", "fix", "perf", "refactor", "style", "test"]
+minor_tags = ["feat"]
+patch_tags = ["fix", "perf"]
+# 2 is a patch: types such as docs and chore also bump the version.
+default_bump_level = 2
+
+[tool.semantic_release.remote]
+type = "github"
