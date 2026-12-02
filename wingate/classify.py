@@ -26,7 +26,7 @@ _HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1")
 _HERE_STRING = re.compile(r"@(['\"])[ \t]*\r?\n")
 # Options of npm and pnpm whose value is the next word.
 _OPTIONS_WITH_VALUE = {
-    "--filter", "-F", "--prefix", "--dir", "-C", "--cwd", "--workspace", "-w",
+    "--filter", "-F", "--prefix", "--dir", "-C", "--cwd", "--workspace",
     "--package", "-p",
 }  # fmt: skip
 

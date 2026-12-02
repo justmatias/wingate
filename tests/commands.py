@@ -24,6 +24,9 @@ HEAVY_IN_BOTH = [
 HEAVY_IN_BASH = [
     "cd services/api && npm test",
     "NODE_ENV=test npx tsc --noEmit",
+    "npx jest -c jest.e2e.config.js",
+    "npm exec jest -- -c x.js",
+    'cd "C:\\repo\\my app" && npm test',
     "timeout 60 npx jest",
     "python3 - <<'EOF'\nprint(1)\nEOF\nnpx jest src",
     "if true; then npx jest; fi",
@@ -129,6 +132,9 @@ UNSURE = [
     "node -e 'rm//bin/jest'",
     "node --require ./evil.js node_modules/.bin/jest",
     "npm exec -- rm x && npm test",
+    "npm exec -c 'rm x' jest",
+    "pnpm -w remove eslint && npx jest",
+    'cd "C:\\a\\"; npx jest',
 ]
 JOINED_IN_BOTH = [
     "cd app && npm ci && npm test",

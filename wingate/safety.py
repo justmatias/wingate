@@ -8,7 +8,7 @@ from .classify import drop_options, is_heavy_command, read_program_name, strip_p
 # what is dangerous instead: shells have too many ways to write it.
 _QUOTED = (
     r"'[^'\x00-\x1f\x7f-\x9f\u2018-\u201f\u2028\u2029]*'"
-    r'|"[^"$`\\\x00-\x1f\x7f-\x9f\u2018-\u201f\u2028\u2029]*"'
+    r'|"(?:[^"$`\\\x00-\x1f\x7f-\x9f\u2018-\u201f\u2028\u2029]|\\(?=[\w.]))*"'
 )
 _PLAIN = r"(?:[A-Za-z0-9_./:=,+*?~-]|(?<=[\w./-])@|\\(?=[A-Za-z0-9_.]))+"
 _END = r"(?=[ \t\r\n;|&]|\Z)"
@@ -29,7 +29,7 @@ _HARMLESS_PROGRAMS = {
 _RUNNERS = {"npx", "pnpx", "bunx"}
 _PACKAGE_MANAGERS = {"npm", "pnpm", "yarn", "bun"}
 # These make a package manager run any text as a command.
-_OPTIONS_THAT_RUN_TEXT = ("-c", "--call", "--script-shell", "--shell-mode")
+_OPTIONS_THAT_RUN_TEXT = ("--call", "--script-shell", "--shell-mode")
 _HARMLESS_NODE_OPTIONS = ("--max-old-space-size", "--experimental-vm-modules")
 
 
@@ -103,9 +103,17 @@ def _is_known_package_command(program: str, arguments: list[str]) -> bool:
         return False
     words = drop_options(arguments)
     if program in _RUNNERS:
-        return bool(words) and _is_known_tool(words)
+        return _is_known_run(arguments, words)
     if words[:1] in (["exec"], ["dlx"]):
-        return len(words) > 1 and _is_known_tool(words[1:])
+        return _is_known_run(arguments, words[1:])
     if words[:1] in (["ci"], ["install"], ["i"]):
         return True
     return is_heavy_command([program, *arguments])
+
+
+def _is_known_run(arguments: list[str], tool: list[str]) -> bool:
+    if not tool:
+        return False
+    # Before the tool's name, `-c` means "run this text". After it, it is the tool's.
+    options = arguments[: arguments.index(tool[0])]
+    return not any(word.startswith("-c") for word in options) and _is_known_tool(tool)
