@@ -13,9 +13,9 @@ dependencies = []
 repository = "https://github.com/justmatias/wingate"
 
 [project.scripts]
-wingate = "wingate.cli:main"
-wingate-hook = "wingate.hook:main"
-wingate-guard = "wingate.guard:main"
+wingate = "wingate.runner.cli:main"
+wingate-hook = "wingate.hook.cli:main"
+wingate-guard = "wingate.guard.cli:main"
 
 [dependency-groups]
 dev = [

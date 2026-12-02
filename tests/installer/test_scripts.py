@@ -2,14 +2,15 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
-from .helpers import (
-    Installation,
+from tests.helpers import (
     build_command_that_waits,
     is_running,
     run_wingate,
     start_wingate,
     wait_until,
 )
+
+from .helpers import Installation
 
 
 def test_command_queues_when_run_through_launcher(installation: Installation) -> None:

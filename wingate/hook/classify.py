@@ -2,13 +2,8 @@
 # Copyright (c) 2026 Lautaro Acosta. MIT License: see LICENSE.
 
 import re
-from enum import Enum
 
-
-class Shell(Enum):
-    BASH = "bash"
-    POWERSHELL = "powershell"
-
+from wingate.core.shell import Shell
 
 _HEAVY_PROGRAMS = {"jest", "vitest", "tsc", "eslint", "mocha", "stryker"}
 _HEAVY_SCRIPT = re.compile(

@@ -33,7 +33,7 @@ $venvPython = Join-Path $destination 'venv\Scripts\python.exe'
 $stateFolder = if ($env:WINGATE_HOME) { $env:WINGATE_HOME } else { Join-Path $env:USERPROFILE '.wingate' }
 
 function Remove-Hook([string]$File) {
-    & $venvPython -I -m wingate.agent_settings remove $File
+    & $venvPython -I -m wingate.installer.agent_settings remove $File
     if ($LASTEXITCODE -ne 0) { throw "Cannot remove the hook from $File" }
 }
 

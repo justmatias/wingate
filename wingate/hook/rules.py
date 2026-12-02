@@ -5,7 +5,7 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-from .classify import Shell
+from wingate.core.shell import Shell
 
 # Agents check their rules against the command the hook returns, not the one the
 # agent sent. A rewritten command would slip past a rule, so a command that a rule

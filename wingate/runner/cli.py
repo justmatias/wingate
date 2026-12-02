@@ -8,17 +8,13 @@ import sys
 import time
 from pathlib import Path
 
-from . import win32
-from .guard import CUT_SHORT_EXIT_CODE, find_kill, name_job
+from wingate.core import win32
+from wingate.core.encoding import CommandError, decode_command
+from wingate.core.kills import CUT_SHORT_EXIT_CODE, find_kill, name_job
+from wingate.core.state import append_log, find_home
+
+from .commands import StartableCommand, prepare_program, prepare_shell_command
 from .queue import Queue, QueueUnavailableError, tell
-from .shells import (
-    CommandError,
-    StartableCommand,
-    decode_command,
-    prepare_program,
-    prepare_shell_command,
-)
-from .state import append_log, find_home
 
 _USAGE = """\
 Makes a heavy command wait its turn, then runs it.

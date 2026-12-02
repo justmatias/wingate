@@ -11,8 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
-from . import win32
-from .state import Settings, append_log, read_json, read_settings
+from wingate.core import win32
+from wingate.core.state import Settings, append_log, read_json, read_settings
 
 # Slots are locked far past their text, so `wingate status` can still read it.
 _SLOT_LOCK_OFFSET = 2**40

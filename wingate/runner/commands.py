@@ -1,4 +1,3 @@
-import base64
 import os
 import re
 import shutil
@@ -6,11 +5,9 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import win32
-from .classify import Shell
-
-AUTOMATIC_SHELL = "auto"
-LONGEST_COMMAND_LINE = 32_767
+from wingate.core import win32
+from wingate.core.encoding import AUTOMATIC_SHELL, LONGEST_COMMAND_LINE, CommandError
+from wingate.core.shell import Shell
 
 _SHELL_OF_PROGRAM = {
     "bash.exe": Shell.BASH,
@@ -28,31 +25,11 @@ _KEEP_EXIT_CODE = (
 )
 
 
-class CommandError(Exception):
-    """The command cannot be started as written."""
-
-    def __init__(self, message: str, exit_code: int) -> None:
-        super().__init__(message)
-        self.exit_code = exit_code
-
-
 @dataclass(frozen=True)
 class StartableCommand:
     label: str
     executable: str
     command_line: str
-
-
-def encode_command(command: str) -> str:
-    """Encode a command so that no shell on the way can change it."""
-    return base64.urlsafe_b64encode(command.encode()).decode()
-
-
-def decode_command(encoded: str) -> str:
-    try:
-        return base64.b64decode(encoded, altchars=b"-_", validate=True).decode()
-    except ValueError as error:
-        raise CommandError("--encoded needs text made by wingate-hook", 2) from error
 
 
 def prepare_program(arguments: list[str]) -> StartableCommand:

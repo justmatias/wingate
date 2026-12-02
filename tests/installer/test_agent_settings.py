@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from wingate.agent_settings import add_hook, main, remove_hook
+from wingate.installer.agent_settings import add_hook, main, remove_hook
 
 PROGRAM = r"C:\Users\a b\wingate\bin\wingate-hook.exe"
 OTHER_HOOKS = {

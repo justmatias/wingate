@@ -5,9 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from wingate import win32
-
-from .helpers import JOB_NAME, build_python_command, wait_until
+from tests.helpers import JOB_NAME, build_python_command, wait_until
+from wingate.core import win32
 
 
 def test_lock_is_refused_when_another_handle_holds_the_byte(lock_file: Path) -> None:
@@ -18,7 +17,7 @@ def test_lock_is_refused_when_another_handle_holds_the_byte(lock_file: Path) -> 
 
 def test_lock_is_free_when_its_holder_is_force_stopped(lock_file: Path) -> None:
     code = (
-        "import sys; from wingate import win32; file = open(sys.argv[1], 'rb');"
+        "import sys; from wingate.core import win32; file = open(sys.argv[1], 'rb');"
         "print(win32.lock_bytes(file, 5), flush=True); sys.stdin.read()"
     )
     with (

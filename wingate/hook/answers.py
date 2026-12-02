@@ -1,18 +1,18 @@
 # Based on bin/heavy-hook in https://github.com/LautaroAcosta/heavy-gate
 # Copyright (c) 2026 Lautaro Acosta. MIT License: see LICENSE.
 
-import json
 import os
 import re
 import shutil
-import sys
 from pathlib import Path
 
-from .classify import Shell, is_heavy
+from wingate.core.encoding import AUTOMATIC_SHELL, LONGEST_COMMAND_LINE, encode_command
+from wingate.core.shell import Shell
+from wingate.core.state import append_log, find_home
+
+from .classify import is_heavy
 from .rules import may_match_claude_rule, may_match_codex_rule
 from .safety import has_only_known_parts
-from .shells import AUTOMATIC_SHELL, LONGEST_COMMAND_LINE, encode_command
-from .state import append_log, find_home
 
 _BYPASS = re.compile(r"\bWINGATE_BYPASS\s*=\s*(['\"]?)1\1")
 _CLAUDE_SHELLS = {"Bash": Shell.BASH, "PowerShell": Shell.POWERSHELL}
@@ -64,9 +64,6 @@ def answer_codex(event: dict[str, object]) -> dict[str, object] | None:
         # Codex rejects a rewrite without it. It does not skip Codex's approvals.
         permissionDecision="allow",
     )
-
-
-_ANSWERS = {"claude": answer_claude, "codex": answer_codex}
 
 
 def _read_command(event: dict[str, object]) -> str | None:
@@ -131,18 +128,3 @@ def _advise(command: str) -> dict[str, object]:
 
 def _log_rule_match(command: str) -> None:
     append_log(find_home() / "log.jsonl", "left_to_agent_rules", command=command)
-
-
-def main() -> None:
-    try:
-        event = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
-        answer = _ANSWERS[sys.argv[1]](event)
-        if answer is not None:
-            # JSON escapes keep this readable whatever the console's encoding.
-            sys.stdout.write(json.dumps(answer))
-    except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
-        append_log(find_home() / "log.jsonl", "hook_failed", error=repr(error))
-
-
-if __name__ == "__main__":
-    main()

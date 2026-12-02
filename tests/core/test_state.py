@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from pathlib import Path
 
-from wingate.state import Settings, append_log, read_settings
+from wingate.core.state import Settings, append_log, read_settings
 
 
 def test_settings_are_defaults_when_file_is_missing(home: Path) -> None:

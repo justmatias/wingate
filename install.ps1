@@ -100,7 +100,7 @@ function Add-Settings {
     if (Test-Path $config) { return }
     Invoke-Checked $venvPython @('-I', '-c', @'
 import dataclasses, json, pathlib, sys
-from wingate.state import Settings
+from wingate.core.state import Settings
 text = json.dumps(dataclasses.asdict(Settings()), indent=2) + chr(10)
 pathlib.Path(sys.argv[1]).write_text(text, newline=chr(10))
 '@, $config)
@@ -108,7 +108,7 @@ pathlib.Path(sys.argv[1]).write_text(text, newline=chr(10))
 
 function Initialize-Queue {
     # A sandboxed command cannot create the queue's files, so create them now.
-    Invoke-Checked $venvPython @('-I', '-m', 'wingate.cli', 'status') | Out-Null
+    Invoke-Checked $venvPython @('-I', '-m', 'wingate.runner.cli', 'status') | Out-Null
 }
 
 function Set-GuardTask {
@@ -120,7 +120,7 @@ function Set-GuardTask {
     $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
     $task = @{
         TaskName  = $TaskName
-        Action    = New-ScheduledTaskAction -Execute (Join-Path $venv 'Scripts\pythonw.exe') -Argument "-I -m wingate.guard --home `"$stateFolder`""
+        Action    = New-ScheduledTaskAction -Execute (Join-Path $venv 'Scripts\pythonw.exe') -Argument "-I -m wingate.guard.cli --home `"$stateFolder`""
         Trigger   = New-ScheduledTaskTrigger -AtLogOn -User $user
         Principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive
         Settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
@@ -132,7 +132,7 @@ function Set-GuardTask {
 
 function Add-Hook([string]$Agent, [string]$File) {
     $hook = Join-Path $binFolder 'wingate-hook.exe'
-    Invoke-Checked $venvPython @('-I', '-m', 'wingate.agent_settings', 'add', $Agent, $File, $hook)
+    Invoke-Checked $venvPython @('-I', '-m', 'wingate.installer.agent_settings', 'add', $Agent, $File, $hook)
 }
 
 Stop-Guard

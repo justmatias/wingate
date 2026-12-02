@@ -1,4 +1,5 @@
-from wingate.classify import Shell, is_heavy
+from wingate.core.shell import Shell
+from wingate.hook.classify import is_heavy
 
 
 def test_is_heavy_when_command_runs_a_test_or_build(

@@ -10,8 +10,8 @@ from typing import Any
 _USAGE = """\
 Adds our hook to an agent's settings file, or removes it. Used by the installers.
 
-python -m wingate.agent_settings add <claude|codex> <file> <path to wingate-hook.exe>
-python -m wingate.agent_settings remove <file>
+python -m wingate.installer.agent_settings add <claude|codex> <file> <wingate-hook.exe>
+python -m wingate.installer.agent_settings remove <file>
 """
 _HOOK_PROGRAM = "wingate-hook.exe"
 _TIMEOUT_S = 10
