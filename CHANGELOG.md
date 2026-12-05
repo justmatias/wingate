@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v0.1.1 (2026-12-05)
+
+### Chores
+
+- **deps**: Bump https://github.com/gitleaks/gitleaks
+  ([#6](https://github.com/justmatias/wingate/pull/6),
+  [`b60855c`](https://github.com/justmatias/wingate/commit/b60855c4065ceb7901db226b7f9e9da18da35885))
+
+- **deps**: Bump https://github.com/pylint-dev/pylint
+  ([#5](https://github.com/justmatias/wingate/pull/5),
+  [`4142806`](https://github.com/justmatias/wingate/commit/4142806c30dbdb0b039245ff8ae59a3bf049fce8))
+
+
 ## v0.1.0 (2026-12-02)
 
 ### Bug Fixes
