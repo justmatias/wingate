@@ -7,19 +7,19 @@ from tests.helpers import JEST
 from wingate.core import win32
 from wingate.guard.processes import is_stoppable, stop_candidate
 
-from .helpers import find_candidate
+from .helpers import RuntimeCommand, find_candidate
 
 
-def test_is_stoppable_when_node_runs_a_test_or_build(
-    stoppable_command_line: str,
+def test_is_stoppable_when_runtime_runs_a_test_or_lint(
+    stoppable_command: RuntimeCommand,
 ) -> None:
-    assert is_stoppable("node.exe", stoppable_command_line)
+    assert is_stoppable(*stoppable_command)
 
 
-def test_is_protected_when_node_runs_something_else(
-    protected_command_line: str,
+def test_is_protected_when_runtime_runs_something_else(
+    protected_command: RuntimeCommand,
 ) -> None:
-    assert not is_stoppable("node.exe", protected_command_line)
+    assert not is_stoppable(*protected_command)
 
 
 def test_is_protected_when_program_is_not_a_runtime(protected_program: str) -> None:

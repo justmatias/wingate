@@ -1,6 +1,12 @@
 import re
 
-from .classify import drop_options, is_heavy_command, read_program_name, strip_prefixes
+from .classify import (
+    drop_options,
+    find_uv_program,
+    is_heavy_command,
+    read_program_name,
+    strip_prefixes,
+)
 
 # Agents ask before some commands, such as a forced delete. A rewritten command hides
 # its parts from them. So only a command written in this small grammar is rewritten.
@@ -85,6 +91,9 @@ def _is_known_tool(words: list[str]) -> bool:
     first = arguments[0] if arguments else ""
     if program in _RUNNERS | _PACKAGE_MANAGERS:
         return _is_known_package_command(program, arguments)
+    if program in {"uv", "uvx"}:
+        tool = find_uv_program(program, arguments)
+        return bool(tool) and _is_known_tool(tool)
     if program == "node":
         options = arguments[: arguments.index(drop_options([*arguments, "x"])[0])]
         if not all(option.startswith(_HARMLESS_NODE_OPTIONS) for option in options):

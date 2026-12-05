@@ -2,10 +2,18 @@
 # Copyright (c) 2026 Lautaro Acosta. MIT License: see LICENSE.
 
 import re
+from itertools import dropwhile
 
 from wingate.core.shell import Shell
 
-_HEAVY_PROGRAMS = {"jest", "vitest", "tsc", "eslint", "mocha", "stryker"}
+_HEAVY_PROGRAMS = {
+    "jest", "vitest", "tsc", "eslint", "mocha", "stryker",
+    "pytest", "mypy", "pylint", "pyright",
+}  # fmt: skip
+_HEAVY_PYTHON_MODULES = {"pytest", "mypy", "pylint"}
+_PYTHON = re.compile(r"python(\d+(\.\d+)?)?|py")
+# Python options that take no value, and the `py` launcher's version, such as -3.12.
+_PYTHON_FLAGS = re.compile(r"-([bBdEiIOqsSuvR]+|\d+(\.\d+)?(-\d+)?)")
 _HEAVY_SCRIPT = re.compile(
     r"(test|build|lint|typecheck|type-check|tsc|check|e2e|ci|mutation|stryker)([:\-].*)?"
 )
@@ -19,6 +27,12 @@ _WRAPPERS = {"env", "time", "exec", "nice", "command", "nohup", "timeout"}
 _SHELL_KEYWORDS = {"if", "then", "else", "elif", "while", "until", "do", "!", "{"}
 _HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1")
 _HERE_STRING = re.compile(r"@(['\"])[ \t]*\r?\n")
+# Options of uv and uvx, before the program, whose value is the next word.
+_UV_OPTIONS_WITH_VALUE = {
+    "--with", "--with-editable", "--with-requirements", "--from", "--package",
+    "--extra", "--group", "--only-group", "--no-group", "--python", "-p",
+    "--directory", "--project", "--env-file", "--index", "--default-index",
+}  # fmt: skip
 # Options of npm and pnpm whose value is the next word.
 _OPTIONS_WITH_VALUE = {
     "--filter", "-F", "--prefix", "--dir", "-C", "--cwd", "--workspace",
@@ -209,7 +223,9 @@ def is_heavy_command(  # pylint: disable=too-many-return-statements
         case "npm" | "pnpm" | "yarn" | "bun":
             return _is_heavy_package_command(program, arguments)
         case _:
-            return program in _HEAVY_PROGRAMS
+            return program in _HEAVY_PROGRAMS or _is_heavy_python_tool(
+                program, arguments
+            )
 
 
 def _is_heavy_package_command(program: str, arguments: list[str]) -> bool:
@@ -225,3 +241,36 @@ def _is_heavy_package_command(program: str, arguments: list[str]) -> bool:
         return bool(rest) and _HEAVY_SCRIPT.fullmatch(rest[0]) is not None
     is_script = program != "npm" and _HEAVY_SCRIPT.fullmatch(action) is not None
     return is_script or (program != "npm" and action in _HEAVY_PROGRAMS)
+
+
+def find_uv_program(program: str, arguments: list[str]) -> list[str]:
+    """Find what `uv run`, `uv tool run` or `uvx` runs: the program and its words."""
+    if program == "uv":
+        if arguments[:2] == ["tool", "run"]:
+            arguments = arguments[2:]
+        elif arguments[:1] == ["run"]:
+            arguments = arguments[1:]
+        else:
+            return []
+    position = 0
+    while position < len(arguments) and arguments[position].startswith("-"):
+        if arguments[position] == "--":
+            return arguments[position + 1 :]
+        position += 2 if arguments[position] in _UV_OPTIONS_WITH_VALUE else 1
+    return arguments[position:]
+
+
+def _is_heavy_python_tool(program: str, arguments: list[str]) -> bool:
+    match program:
+        case "uv" | "uvx":
+            return is_heavy_command(find_uv_program(program, arguments))
+        case "poe":
+            words = drop_options(arguments)
+            return bool(words) and _HEAVY_SCRIPT.fullmatch(words[0]) is not None
+        case "pre-commit":
+            return arguments[:1] == ["run"]
+    if _PYTHON.fullmatch(program) is None:
+        return False
+    # Only `python [flags] -m tool`: other options, such as -c, run any text.
+    words = list(dropwhile(_PYTHON_FLAGS.fullmatch, arguments))
+    return len(words) > 1 and words[0] == "-m" and words[1] in _HEAVY_PYTHON_MODULES
