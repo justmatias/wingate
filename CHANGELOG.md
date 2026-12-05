@@ -2,6 +2,24 @@
 
 <!-- version list -->
 
+## v0.2.0 (2026-12-05)
+
+### Bug Fixes
+
+- Refuse shortened text-running options and uv script URLs
+  ([#7](https://github.com/justmatias/wingate/pull/7),
+  [`d849008`](https://github.com/justmatias/wingate/commit/d849008c1fd4955db3e8e14282857f8b778fc1d1))
+
+- Refuse unknown uv and poe options and pylint's --init-hook
+  ([#7](https://github.com/justmatias/wingate/pull/7),
+  [`d849008`](https://github.com/justmatias/wingate/commit/d849008c1fd4955db3e8e14282857f8b778fc1d1))
+
+### Features
+
+- Queue Python tests and type checks ([#7](https://github.com/justmatias/wingate/pull/7),
+  [`d849008`](https://github.com/justmatias/wingate/commit/d849008c1fd4955db3e8e14282857f8b778fc1d1))
+
+
 ## v0.1.1 (2026-12-05)
 
 ### Chores
