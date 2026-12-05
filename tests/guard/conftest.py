@@ -10,7 +10,7 @@ from tests.helpers import (
     wait_until,
 )
 
-from .helpers import find_candidate
+from .helpers import RuntimeCommand, find_candidate
 
 
 @pytest.fixture
@@ -36,30 +36,87 @@ def fake_test() -> Iterator[Callable[[Path], subprocess.Popen[bytes]]]:
 
 @pytest.fixture(
     params=[
-        JEST,
-        r'node "C:\a b\node_modules\typescript\lib\tsc.js" --noEmit',
-        "node /app/node_modules/.bin/vitest run",
-        r"node C:\app\node_modules\jest-worker\build\processChild.js",
-        r"node C:\app\node_modules\nx\dist\bin\run-executor.js",
-        "node jest --watch",
-    ]
+        RuntimeCommand("node.exe", JEST),
+        RuntimeCommand(
+            "node.exe", r'node "C:\a b\node_modules\typescript\lib\tsc.js" --noEmit'
+        ),
+        RuntimeCommand("node.exe", "node /app/node_modules/.bin/vitest run"),
+        RuntimeCommand(
+            "node.exe", r"node C:\app\node_modules\jest-worker\build\processChild.js"
+        ),
+        RuntimeCommand(
+            "node.exe", r"node C:\app\node_modules\nx\dist\bin\run-executor.js"
+        ),
+        RuntimeCommand("node.exe", "node jest --watch"),
+        RuntimeCommand(
+            "node.exe", r"node C:\cache\pyright\node_modules\pyright\index.js"
+        ),
+        RuntimeCommand(
+            "python.exe", r'python.exe "C:\app\.venv\Scripts\pytest.exe" -q -x'
+        ),
+        RuntimeCommand(
+            "python.exe", r"C:\app\.venv\Scripts\python.exe -m pytest tests"
+        ),
+        RuntimeCommand("python.exe", r'"C:\Python\python.exe" -I -m mypy wingate'),
+        RuntimeCommand("python.exe", r'python.exe "C:\my app\Scripts\pytest.exe"'),
+        RuntimeCommand(
+            "python.exe", r"python.exe C:\app\.venv\Scripts\pylint.exe wingate"
+        ),
+    ],
+    ids=str,
 )
-def stoppable_command_line(request: pytest.FixtureRequest) -> str:
-    return str(request.param)
+def stoppable_command(request: pytest.FixtureRequest) -> RuntimeCommand:
+    assert isinstance(request.param, RuntimeCommand)
+    return request.param
 
 
 @pytest.fixture(
     params=[
-        r"node C:\app\server.js",
-        r"node C:\app\node_modules\typescript\lib\tsserver.js",
-        r"node C:\Users\a\.vscode\extensions\eslint\node_modules\eslint\x.js",
-        r"node C:\npm\node_modules\@anthropic-ai\claude-code\cli.js -p jest now",
-        r"node C:\npm\node_modules\@openai\codex\bin\codex.js jest ",
-        r"node C:\app\node_modules\jest-mcp-server\index.js",
-    ]
+        RuntimeCommand("node.exe", r"node C:\app\server.js"),
+        RuntimeCommand(
+            "node.exe", r"node C:\app\node_modules\typescript\lib\tsserver.js"
+        ),
+        RuntimeCommand(
+            "node.exe",
+            r"node C:\Users\a\.vscode\extensions\eslint\node_modules\eslint\x.js",
+        ),
+        RuntimeCommand(
+            "node.exe",
+            r"node C:\npm\node_modules\@anthropic-ai\claude-code\cli.js -p jest now",
+        ),
+        RuntimeCommand(
+            "node.exe", r"node C:\npm\node_modules\@openai\codex\bin\codex.js jest "
+        ),
+        RuntimeCommand(
+            "node.exe", r"node C:\app\node_modules\jest-mcp-server\index.js"
+        ),
+        RuntimeCommand(
+            "node.exe", r"node C:\app\node_modules\pyright\langserver.index.js --stdio"
+        ),
+        RuntimeCommand(
+            "python.exe",
+            r"python.exe -I -m wingate.guard.cli --home C:\Users\a\.wingate",
+        ),
+        RuntimeCommand("python.exe", r"python.exe C:\app\manage.py runserver"),
+        RuntimeCommand("python.exe", "python.exe -m pip install pytest"),
+        RuntimeCommand(
+            "python.exe",
+            r"python.exe C:\Users\a\.vscode\extensions\ms-python.mypy\lsp_server.py",
+        ),
+        RuntimeCommand("python.exe", "python.exe -m dmypy run"),
+        RuntimeCommand("python.exe", "python.exe -c pytest"),
+        RuntimeCommand(
+            "python.exe", r'python.exe "C:\wingate\bin\wingate.exe" npx jest'
+        ),
+        RuntimeCommand(
+            "python.exe", r"python.exe -m wingate.runner.cli python -m pytest"
+        ),
+    ],
+    ids=str,
 )
-def protected_command_line(request: pytest.FixtureRequest) -> str:
-    return str(request.param)
+def protected_command(request: pytest.FixtureRequest) -> RuntimeCommand:
+    assert isinstance(request.param, RuntimeCommand)
+    return request.param
 
 
 @pytest.fixture(

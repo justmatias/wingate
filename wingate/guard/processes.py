@@ -9,20 +9,34 @@ from wingate.core import win32
 from wingate.core.kills import CUT_SHORT_EXIT_CODE, name_job
 from wingate.core.state import append_log
 
-# Only programs that run tests and builds. This alone protects browsers, editors,
-# Docker, agents and `wingate`, except for parts of them that run on Node.
-_RUNTIMES = {"node.exe", "bun.exe", "deno.exe"}
-_TOOLS = (
+_NODE_TOOLS = (
     r"(jest|jest-cli|jest-worker|vitest|typescript|tsc|eslint|mocha|stryker"
-    r"|@stryker-mutator|lerna|nx)"
+    r"|@stryker-mutator|lerna|nx|pyright)"
 )
-_STOPPABLE = re.compile(
-    rf"[\\/]node_modules[\\/](\.bin[\\/])?{_TOOLS}([\\/.\s\"]|$)"
+_NODE_TOOL = re.compile(
+    rf"[\\/]node_modules[\\/](\.bin[\\/])?{_NODE_TOOLS}([\\/.\s\"]|$)"
     r"|\b(jest|vitest|tsc)(\.js)?\"?(\s|$)",
     re.IGNORECASE,
 )
+# Python's first argument after its flags: `-m tool`, or the tool's own script.
+# A later `pytest`, as in `wingate python -m pytest`, belongs to another program.
+_PYTHON_TOOLS = r"(pytest|mypy|pylint)"
+_PYTHON_TOOL = re.compile(
+    r"^\s*(\"[^\"]*\"|\S+)(\s+-[bBdEiIOqsSuvR]+)*\s+"
+    rf"(-m\s+{_PYTHON_TOOLS}|\"[^\"]*[\\/]{_PYTHON_TOOLS}(\.exe)?\""
+    rf"|(\S*[\\/])?{_PYTHON_TOOLS}(\.exe)?)(\s|$)",
+    re.IGNORECASE,
+)
+# Only programs that run tests and builds. This alone protects browsers, editors,
+# Docker, agents and `wingate`, except for parts of them that run on Node or Python.
+_STOPPABLE = {
+    "node.exe": _NODE_TOOL,
+    "bun.exe": _NODE_TOOL,
+    "deno.exe": _NODE_TOOL,
+    "python.exe": _PYTHON_TOOL,
+}
 _PROTECTED = re.compile(
-    r"tsserver|typingsInstaller|eslintServer|language-?server|mcp-server"
+    r"tsserver|typingsInstaller|eslintServer|language-?server|langserver|mcp-server"
     r"|@anthropic-ai[\\/]|@openai[\\/]codex"
     r"|[\\/]\.vscode[\\/]|Microsoft VS Code|[\\/]\.cursor[\\/]|JetBrains",
     re.IGNORECASE,
@@ -38,9 +52,10 @@ class Candidate:
 
 
 def is_stoppable(program: str, command_line: str) -> bool:
+    tool = _STOPPABLE.get(program.lower())
     return (
-        program.lower() in _RUNTIMES
-        and _STOPPABLE.search(command_line) is not None
+        tool is not None
+        and tool.search(command_line) is not None
         and _PROTECTED.search(command_line) is None
     )
 
@@ -49,7 +64,7 @@ def list_candidates() -> list[Candidate]:
     """This user's test and build processes, biggest first."""
     candidates = []
     for entry in win32.list_processes():
-        if entry.name.lower() not in _RUNTIMES:
+        if entry.name.lower() not in _STOPPABLE:
             continue
         try:
             with win32.open_process(entry.process_id) as process:

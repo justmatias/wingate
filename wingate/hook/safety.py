@@ -1,6 +1,12 @@
 import re
 
-from .classify import drop_options, is_heavy_command, read_program_name, strip_prefixes
+from .classify import (
+    drop_options,
+    find_uv_program,
+    is_heavy_command,
+    read_program_name,
+    strip_prefixes,
+)
 
 # Agents ask before some commands, such as a forced delete. A rewritten command hides
 # its parts from them. So only a command written in this small grammar is rewritten.
@@ -28,8 +34,8 @@ _HARMLESS_PROGRAMS = {
 }  # fmt: skip
 _RUNNERS = {"npx", "pnpx", "bunx"}
 _PACKAGE_MANAGERS = {"npm", "pnpm", "yarn", "bun"}
-# These make a package manager run any text as a command.
-_OPTIONS_THAT_RUN_TEXT = ("--call", "--script-shell", "--shell-mode")
+# These make a package manager run any text as a command, or pylint run Python.
+_OPTIONS_THAT_RUN_TEXT = ("--call", "--script-shell", "--shell-mode", "--init-hook")
 _HARMLESS_NODE_OPTIONS = ("--max-old-space-size", "--experimental-vm-modules")
 
 
@@ -78,13 +84,17 @@ def _drop_prefixes(words: list[str]) -> list[str]:
 
 
 def _is_known_tool(words: list[str]) -> bool:
-    # A wrapper such as `exec -a name` could run another program than it seems.
-    if strip_prefixes(words) != words:
-        return False
     program, arguments = read_program_name(words[0]), words[1:]
     first = arguments[0] if arguments else ""
+    # A wrapper such as `exec -a name` could run another program than it seems.
+    is_wrapped = strip_prefixes(words) != words
+    if is_wrapped or any(_may_run_text(word) for word in arguments):
+        return False
     if program in _RUNNERS | _PACKAGE_MANAGERS:
         return _is_known_package_command(program, arguments)
+    if program in {"uv", "uvx"}:
+        tool = find_uv_program(program, arguments)
+        return bool(tool) and _is_known_tool(tool)
     if program == "node":
         options = arguments[: arguments.index(drop_options([*arguments, "x"])[0])]
         if not all(option.startswith(_HARMLESS_NODE_OPTIONS) for option in options):
@@ -98,9 +108,18 @@ def _is_known_tool(words: list[str]) -> bool:
     return is_heavy_command(words)
 
 
+def _may_run_text(word: str) -> bool:
+    # npm and pylint also accept a shortened option, such as `--init-h`.
+    name = word.split("=", 1)[0]
+    is_shortened = (
+        name.startswith("--")
+        and len(name) > 2
+        and any(option.startswith(name) for option in _OPTIONS_THAT_RUN_TEXT)
+    )
+    return is_shortened or word.startswith(_OPTIONS_THAT_RUN_TEXT)
+
+
 def _is_known_package_command(program: str, arguments: list[str]) -> bool:
-    if any(word.startswith(_OPTIONS_THAT_RUN_TEXT) for word in arguments):
-        return False
     words = drop_options(arguments, program)
     if program in _RUNNERS:
         return _is_known_run(arguments, words)

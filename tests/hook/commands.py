@@ -24,6 +24,23 @@ HEAVY_IN_BOTH = [
     "npm exec -w packages/a -- jest",
     "pnpm -w test",
     "npx -p typescript tsc",
+    "pytest -q",
+    "uv run pytest -q -x",
+    "uv run --frozen --with pytest-cov pytest",
+    "python -m pytest tests",
+    "py -3.12 -m pytest",
+    ".venv/Scripts/python.exe -I -m mypy wingate",
+    "uv run python -m pylint wingate",
+    "mypy .",
+    "pyright",
+    "uvx pyright",
+    "uv tool run --from mypy mypy .",
+    "uv run poe test",
+    "poe lint",
+    "pre-commit run --all-files",
+    "python -m pyright",
+    "poe --directory app test",
+    "uv run -w pytest-cov --with=pytest-xdist pytest",
 ]
 HEAVY_IN_BASH = [
     "cd services/api && npm test",
@@ -37,6 +54,7 @@ HEAVY_IN_BASH = [
     "echo $(npx jest)",
     "npx \\\n  jest",
     "./node_modules/.bin/tsc.exe",
+    "timeout 900 uv run pytest -q -x --durations=5",
 ]
 HEAVY_IN_POWERSHELL = [
     "& 'C:\\Program Files\\nodejs\\npx.cmd' jest",
@@ -71,6 +89,19 @@ LIGHT_IN_BOTH = [
     "wingate --shell bash --encoded bnB4IGplc3Q=",
     "echo hi # npx jest",
     "git commit -m 'one\n\nnpx jest'",
+    "ruff check .",
+    "uv run ruff check",
+    "python -c 'import pytest'",
+    "python -m pip install pytest",
+    "python script.py -m pytest",
+    "python -c 'import os' -m pytest",
+    "uv sync",
+    "uv add --dev pytest",
+    "pip install mypy",
+    "poe format",
+    "pre-commit install",
+    "poe --directory lint format",
+    "uv run --script pytest",
 ]
 LIGHT_IN_BASH = [
     "sed -i '' 's/(test|build|jest)/x/' f",
@@ -141,6 +172,12 @@ UNSURE = [
     "npm -w test publish && npm test",
     "npx -w jest rimraf x && npm test",
     'cd "C:\\a\\"; npx jest',
+    "uv run node --require ./evil.js node_modules/.bin/jest",
+    "uv run -w pytest rm -rf x",
+    "pylint --init-hook='import os' wingate",
+    "uv run python -m pylint --init-hook=x wingate",
+    "pylint --init-h='import os' wingate",
+    "uv run https://example.com/pytest",
 ]
 JOINED_IN_BOTH = [
     "cd app && npm ci && npm test",
@@ -153,4 +190,5 @@ JOINED_IN_BOTH = [
     "timeout 60 npx jest >/dev/null 2>&1",
     "node --max-old-space-size=4096 node_modules/.bin/jest",
     "npx.cmd tsc --noEmit\r\necho done",
+    "cd app && uv run pytest 2>&1 | tail -20",
 ]
