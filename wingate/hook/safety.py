@@ -88,7 +88,7 @@ def _is_known_tool(words: list[str]) -> bool:
     first = arguments[0] if arguments else ""
     # A wrapper such as `exec -a name` could run another program than it seems.
     is_wrapped = strip_prefixes(words) != words
-    if is_wrapped or any(word.startswith(_OPTIONS_THAT_RUN_TEXT) for word in arguments):
+    if is_wrapped or any(_may_run_text(word) for word in arguments):
         return False
     if program in _RUNNERS | _PACKAGE_MANAGERS:
         return _is_known_package_command(program, arguments)
@@ -106,6 +106,17 @@ def _is_known_tool(words: list[str]) -> bool:
     }:
         return False
     return is_heavy_command(words)
+
+
+def _may_run_text(word: str) -> bool:
+    # npm and pylint also accept a shortened option, such as `--init-h`.
+    name = word.split("=", 1)[0]
+    is_shortened = (
+        name.startswith("--")
+        and len(name) > 2
+        and any(option.startswith(name) for option in _OPTIONS_THAT_RUN_TEXT)
+    )
+    return is_shortened or word.startswith(_OPTIONS_THAT_RUN_TEXT)
 
 
 def _is_known_package_command(program: str, arguments: list[str]) -> bool:

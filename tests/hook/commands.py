@@ -176,6 +176,8 @@ UNSURE = [
     "uv run -w pytest rm -rf x",
     "pylint --init-hook='import os' wingate",
     "uv run python -m pylint --init-hook=x wingate",
+    "pylint --init-h='import os' wingate",
+    "uv run https://example.com/pytest",
 ]
 JOINED_IN_BOTH = [
     "cd app && npm ci && npm test",

@@ -260,7 +260,9 @@ def find_uv_program(program: str, arguments: list[str]) -> list[str]:
             arguments = arguments[1:]
         else:
             return []
-    return _drop_known_options(arguments, _UV_OPTIONS_WITH_VALUE, _UV_SWITCHES)
+    words = _drop_known_options(arguments, _UV_OPTIONS_WITH_VALUE, _UV_SWITCHES)
+    # uv downloads and runs a script from a URL, whatever its name.
+    return [] if words and "://" in words[0] else words
 
 
 def _drop_known_options(
