@@ -10,7 +10,7 @@ _HEAVY_PROGRAMS = {
     "jest", "vitest", "tsc", "eslint", "mocha", "stryker",
     "pytest", "mypy", "pylint", "pyright",
 }  # fmt: skip
-_HEAVY_PYTHON_MODULES = {"pytest", "mypy", "pylint"}
+_HEAVY_PYTHON_MODULES = {"pytest", "mypy", "pylint", "pyright"}
 _PYTHON = re.compile(r"python(\d+(\.\d+)?)?|py")
 # Python options that take no value, and the `py` launcher's version, such as -3.12.
 _PYTHON_FLAGS = re.compile(r"-([bBdEiIOqsSuvR]+|\d+(\.\d+)?(-\d+)?)")
@@ -27,12 +27,20 @@ _WRAPPERS = {"env", "time", "exec", "nice", "command", "nohup", "timeout"}
 _SHELL_KEYWORDS = {"if", "then", "else", "elif", "while", "until", "do", "!", "{"}
 _HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1")
 _HERE_STRING = re.compile(r"@(['\"])[ \t]*\r?\n")
-# Options of uv and uvx, before the program, whose value is the next word.
+# Options that may come before the program of uv or uvx, or the task of poe. Any
+# other option, such as `uv run --script`, may change what runs, so it is not read.
 _UV_OPTIONS_WITH_VALUE = {
-    "--with", "--with-editable", "--with-requirements", "--from", "--package",
+    "--with", "-w", "--with-editable", "--with-requirements", "--from", "--package",
     "--extra", "--group", "--only-group", "--no-group", "--python", "-p",
     "--directory", "--project", "--env-file", "--index", "--default-index",
 }  # fmt: skip
+_UV_SWITCHES = {
+    "--frozen", "--locked", "--no-sync", "--isolated", "--no-project", "--active",
+    "--all-packages", "--all-extras", "--no-dev", "--dev", "--exact", "--offline",
+    "--no-cache", "-n", "--quiet", "-q", "--verbose", "-v",
+}  # fmt: skip
+_POE_OPTIONS_WITH_VALUE = {"--directory", "-C", "--executor", "-e", "--root"}
+_POE_SWITCHES = {"--quiet", "-q", "--verbose", "-v", "--ansi", "--no-ansi"}
 # Options of npm and pnpm whose value is the next word.
 _OPTIONS_WITH_VALUE = {
     "--filter", "-F", "--prefix", "--dir", "-C", "--cwd", "--workspace",
@@ -252,11 +260,25 @@ def find_uv_program(program: str, arguments: list[str]) -> list[str]:
             arguments = arguments[1:]
         else:
             return []
+    return _drop_known_options(arguments, _UV_OPTIONS_WITH_VALUE, _UV_SWITCHES)
+
+
+def _drop_known_options(
+    arguments: list[str], with_value: set[str], switches: set[str]
+) -> list[str]:
+    """Drop the options before the first other word. Empty for an unknown option."""
     position = 0
     while position < len(arguments) and arguments[position].startswith("-"):
-        if arguments[position] == "--":
+        word = arguments[position]
+        name, has_value = word.split("=", 1)[0], "=" in word
+        if word == "--":
             return arguments[position + 1 :]
-        position += 2 if arguments[position] in _UV_OPTIONS_WITH_VALUE else 1
+        if name in with_value:
+            position += 1 if has_value else 2
+        elif word in switches:
+            position += 1
+        else:
+            return []
     return arguments[position:]
 
 
@@ -265,7 +287,9 @@ def _is_heavy_python_tool(program: str, arguments: list[str]) -> bool:
         case "uv" | "uvx":
             return is_heavy_command(find_uv_program(program, arguments))
         case "poe":
-            words = drop_options(arguments)
+            words = _drop_known_options(
+                arguments, _POE_OPTIONS_WITH_VALUE, _POE_SWITCHES
+            )
             return bool(words) and _HEAVY_SCRIPT.fullmatch(words[0]) is not None
         case "pre-commit":
             return arguments[:1] == ["run"]

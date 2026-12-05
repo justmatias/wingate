@@ -104,6 +104,7 @@ def stoppable_command(request: pytest.FixtureRequest) -> RuntimeCommand:
             r"python.exe C:\Users\a\.vscode\extensions\ms-python.mypy\lsp_server.py",
         ),
         RuntimeCommand("python.exe", "python.exe -m dmypy run"),
+        RuntimeCommand("python.exe", "python.exe -c pytest"),
         RuntimeCommand(
             "python.exe", r'python.exe "C:\wingate\bin\wingate.exe" npx jest'
         ),

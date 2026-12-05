@@ -22,7 +22,7 @@ _NODE_TOOL = re.compile(
 # A later `pytest`, as in `wingate python -m pytest`, belongs to another program.
 _PYTHON_TOOLS = r"(pytest|mypy|pylint)"
 _PYTHON_TOOL = re.compile(
-    r"^\s*(\"[^\"]*\"|\S+)(\s+-[A-Za-z]+)*\s+"
+    r"^\s*(\"[^\"]*\"|\S+)(\s+-[bBdEiIOqsSuvR]+)*\s+"
     rf"(-m\s+{_PYTHON_TOOLS}|\"[^\"]*[\\/]{_PYTHON_TOOLS}(\.exe)?\""
     rf"|(\S*[\\/])?{_PYTHON_TOOLS}(\.exe)?)(\s|$)",
     re.IGNORECASE,

@@ -38,6 +38,9 @@ HEAVY_IN_BOTH = [
     "uv run poe test",
     "poe lint",
     "pre-commit run --all-files",
+    "python -m pyright",
+    "poe --directory app test",
+    "uv run -w pytest-cov --with=pytest-xdist pytest",
 ]
 HEAVY_IN_BASH = [
     "cd services/api && npm test",
@@ -97,6 +100,8 @@ LIGHT_IN_BOTH = [
     "pip install mypy",
     "poe format",
     "pre-commit install",
+    "poe --directory lint format",
+    "uv run --script pytest",
 ]
 LIGHT_IN_BASH = [
     "sed -i '' 's/(test|build|jest)/x/' f",
@@ -168,6 +173,9 @@ UNSURE = [
     "npx -w jest rimraf x && npm test",
     'cd "C:\\a\\"; npx jest',
     "uv run node --require ./evil.js node_modules/.bin/jest",
+    "uv run -w pytest rm -rf x",
+    "pylint --init-hook='import os' wingate",
+    "uv run python -m pylint --init-hook=x wingate",
 ]
 JOINED_IN_BOTH = [
     "cd app && npm ci && npm test",
