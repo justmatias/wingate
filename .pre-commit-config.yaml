@@ -65,6 +65,6 @@ repos:
       - id: hookpin
 
   - repo: https://github.com/justmatias/rulepack
-    rev: v0.18.0
+    rev: v0.25.0
     hooks:
       - id: rulepack-lint
