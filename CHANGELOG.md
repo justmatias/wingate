@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.3.0 (2026-12-14)
+
+### Features
+
+- Support Gemini CLI hooks ([#11](https://github.com/justmatias/wingate/pull/11),
+  [`66b93fe`](https://github.com/justmatias/wingate/commit/66b93fed7bd083467e85640aa87b4fe1a818c403))
+
+
 ## v0.2.1 (2026-12-14)
 
 ### Chores
