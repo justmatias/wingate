@@ -60,6 +60,15 @@ def codex_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
+def gemini_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "gemini"
+    folder = root / ".gemini"
+    (folder / "policies").mkdir(parents=True)
+    monkeypatch.setenv("GEMINI_CLI_HOME", str(root))
+    return folder
+
+
+@pytest.fixture
 def _put_wingate_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin" / "wingate.exe").touch()
@@ -96,6 +105,53 @@ def matching_claude_permissions(request: pytest.FixtureRequest) -> dict[str, obj
 )
 def matching_codex_rule(request: pytest.FixtureRequest) -> str:
     return str(request.param)
+
+
+@pytest.fixture(
+    params=[
+        (
+            '[[rule]]\ntoolName = "run_shell_command"\n'
+            'commandPrefix = "npx jest"\ndecision = "deny"\n'
+        ),
+        (
+            '[[rule]]\ntoolName = "run_shell_command"\n'
+            'commandPrefix = ["git push", "npx jest"]\ndecision = "ask_user"\n'
+        ),
+        (
+            '[[rule]]\ntoolName = "run_shell_command"\n'
+            'commandRegex = "npx\\s+jest"\ndecision = "deny"\n'
+        ),
+        (
+            '[[rule]]\ntoolName = "run_shell_command"\n'
+            'argsPattern = "jest"\ndecision = "ask_user"\n'
+        ),
+        '[[rule]]\ntoolName = "*"\ndecision = "deny"\n',
+        '[[rule]]\ndecision = "ask_user"\n',
+        '[[rule]]\ntoolName = ["read_file", "run_shell_command"]\ndecision = "deny"\n',
+        (
+            '[[rule]]\ntoolName = "run_shell_command"\n'
+            'commandRegex = "["\ndecision = "deny"\n'
+        ),
+        "[[rule]\n",
+    ]
+)
+def matching_gemini_policy(request: pytest.FixtureRequest) -> str:
+    return str(request.param)
+
+
+@pytest.fixture(
+    params=[
+        {"tools": {"exclude": ["run_shell_command(npx jest)"]}},
+        {"tools": {"exclude": ["run_shell_command"]}},
+        {"excludeTools": ["ShellTool(npx jest)"]},
+        {"tools": {"core": ["run_shell_command(git)"]}},
+        {"tools": {"core": ["read_file"]}},
+        {"tools": {"exclude": [1]}},
+    ]
+)
+def matching_gemini_settings(request: pytest.FixtureRequest) -> dict[str, object]:
+    assert isinstance(request.param, dict)
+    return request.param
 
 
 @pytest.fixture(

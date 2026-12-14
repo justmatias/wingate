@@ -11,7 +11,11 @@ from wingate.core.shell import Shell
 from wingate.core.state import append_log, find_home
 
 from .classify import is_heavy
-from .rules import may_match_claude_rule, may_match_codex_rule
+from .rules import (
+    may_match_claude_rule,
+    may_match_codex_rule,
+    may_match_gemini_rule,
+)
 from .safety import has_only_known_parts
 
 _BYPASS = re.compile(r"\bWINGATE_BYPASS\s*=\s*(['\"]?)1\1")
@@ -66,6 +70,43 @@ def answer_codex(event: dict[str, object]) -> dict[str, object] | None:
     )
 
 
+def answer_gemini(event: dict[str, object]) -> dict[str, object] | None:
+    command = _read_command(event)
+    if event.get("tool_name") != "run_shell_command" or command is None:
+        return None
+    if event.get("hook_event_name") == "AfterTool":
+        return _answer_gemini_after(command)
+    if not _should_queue(command, [Shell.POWERSHELL]):
+        return None
+    if not has_only_known_parts(command):
+        append_log(find_home() / "log.jsonl", "left_to_agent", command=command)
+        return None
+    if may_match_gemini_rule(command, _read_gemini_folder(event)):
+        _log_rule_match(command)
+        return None
+    rewritten = _build_rewritten_command(
+        command, Shell.POWERSHELL.value, "; exit $LASTEXITCODE"
+    )
+    return _rewrite_gemini(event, rewritten)
+
+
+def _answer_gemini_after(command: str) -> dict[str, object] | None:
+    if command.startswith("wingate --shell ") and command.endswith(" [queued]"):
+        context = _CONTEXT
+    elif _should_queue(command, [Shell.POWERSHELL]) and not has_only_known_parts(
+        command
+    ):
+        context = _ADVICE
+    else:
+        return None
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": "AfterTool",
+            "additionalContext": context,
+        }
+    }
+
+
 def _read_command(event: dict[str, object]) -> str | None:
     tool_input = event.get("tool_input")
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
@@ -74,6 +115,15 @@ def _read_command(event: dict[str, object]) -> str | None:
 
 def _read_folder(event: dict[str, object]) -> Path:
     return Path(str(event.get("cwd") or os.getcwd()))
+
+
+def _read_gemini_folder(event: dict[str, object]) -> Path:
+    folder = _read_folder(event)
+    tool_input = event.get("tool_input")
+    dir_path = tool_input.get("dir_path") if isinstance(tool_input, dict) else None
+    if isinstance(dir_path, str) and dir_path:
+        return Path(os.path.normpath(folder / dir_path))
+    return folder
 
 
 def _should_queue(command: str, shells: list[Shell]) -> bool:
@@ -112,6 +162,21 @@ def _rewrite(
                 "command": command,
             },
             "additionalContext": _CONTEXT,
+        }
+    }
+
+
+def _rewrite_gemini(event: dict[str, object], command: str) -> dict[str, object] | None:
+    if len(command) > LONGEST_COMMAND_LINE:
+        return None
+    tool_input = event["tool_input"]
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": "BeforeTool",
+            "tool_input": {
+                **(tool_input if isinstance(tool_input, dict) else {}),
+                "command": command,
+            },
         }
     }
 

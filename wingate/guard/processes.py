@@ -37,7 +37,7 @@ _STOPPABLE = {
 }
 _PROTECTED = re.compile(
     r"tsserver|typingsInstaller|eslintServer|language-?server|langserver|mcp-server"
-    r"|@anthropic-ai[\\/]|@openai[\\/]codex"
+    r"|@anthropic-ai[\\/]|@openai[\\/]codex|@google[\\/]gemini-cli"
     r"|[\\/]\.vscode[\\/]|Microsoft VS Code|[\\/]\.cursor[\\/]|JetBrains",
     re.IGNORECASE,
 )

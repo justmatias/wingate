@@ -17,10 +17,12 @@ def installation_place(
 ) -> Iterator[Installation]:
     name = f"WingateTest{uuid.uuid4().hex}"
     place = Installation(tmp_path / "install here", name, rf"Software\{name}")
-    for folder in (place.claude.parent, place.codex.parent):
+    for folder in (place.claude.parent, place.codex.parent, place.gemini.parent):
         folder.mkdir(parents=True)
     settings = {"hooks": {"PreToolUse": [{"hooks": [{"command": "other.exe"}]}]}}
     place.claude.write_text(json.dumps(settings), "utf-8")
+    gemini_settings = {"hooks": {"BeforeTool": [{"hooks": [{"command": "other.exe"}]}]}}
+    place.gemini.write_text(json.dumps(gemini_settings), "utf-8")
     other = r"%USERPROFILE%\other"
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, place.environment_key) as key:
         winreg.SetValueEx(key, "Path", 0, winreg.REG_EXPAND_SZ, other)
@@ -57,6 +59,13 @@ def installation(
     installation_place: Installation, run_installer: Callable[..., None]
 ) -> Installation:
     python = str(Path(sys.base_prefix) / "python.exe")
-    options = ("-NoGuard", "-ClaudeHook", "-CodexHook", "-Python", python)
+    options = (
+        "-NoGuard",
+        "-ClaudeHook",
+        "-CodexHook",
+        "-GeminiHook",
+        "-Python",
+        python,
+    )
     run_installer("install.ps1", *options)
     return installation_place

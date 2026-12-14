@@ -10,29 +10,46 @@ from typing import Any
 _USAGE = """\
 Adds our hook to an agent's settings file, or removes it. Used by the installers.
 
-python -m wingate.installer.agent_settings add <claude|codex> <file> <wingate-hook.exe>
+python -m wingate.installer.agent_settings add <claude|codex|gemini> <file> <wingate-hook.exe>
 python -m wingate.installer.agent_settings remove <file>
 """
 _HOOK_PROGRAM = "wingate-hook.exe"
+_HOOK_EVENTS = ("PreToolUse", "BeforeTool", "AfterTool")
 _TIMEOUT_S = 10
+_TIMEOUT_MS = 10_000
 
 
-def _build_group(agent: str, program: str) -> dict[str, Any]:
+def _build_events(agent: str, program: str) -> dict[str, dict[str, Any]]:
     if agent == "claude":
-        hook = {"type": "command", "command": program, "args": ["claude"]}
-        matcher = "Bash|PowerShell"
-    else:
-        hook = {"type": "command", "command": _build_codex_command(program)}
-        matcher = "Bash"
-    return {"matcher": matcher, "hooks": [{**hook, "timeout": _TIMEOUT_S}]}
+        claude_hook: dict[str, Any] = {
+            "type": "command",
+            "command": program,
+            "args": ["claude"],
+            "timeout": _TIMEOUT_S,
+        }
+        return {"PreToolUse": {"matcher": "Bash|PowerShell", "hooks": [claude_hook]}}
+    if agent == "gemini":
+        gemini_hook: dict[str, Any] = {
+            "type": "command",
+            "command": _build_powershell_command(program, "gemini"),
+            "timeout": _TIMEOUT_MS,
+        }
+        group = {"matcher": "run_shell_command", "hooks": [gemini_hook]}
+        return {"BeforeTool": group, "AfterTool": group}
+    codex_hook: dict[str, Any] = {
+        "type": "command",
+        "command": _build_powershell_command(program, "codex"),
+        "timeout": _TIMEOUT_S,
+    }
+    return {"PreToolUse": {"matcher": "Bash", "hooks": [codex_hook]}}
 
 
-def _build_codex_command(program: str) -> str:
-    # Codex runs hooks in PowerShell, where a quoted program needs `&`.
+def _build_powershell_command(program: str, agent: str) -> str:
+    # Codex and Gemini run hooks in PowerShell, where a quoted program needs `&`.
     if re.fullmatch(r"[\w:\\/.~-]+", program):
-        return f"{program} codex"
+        return f"{program} {agent}"
     quoted = program.replace("'", "''")
-    return f"& '{quoted}' codex"
+    return f"& '{quoted}' {agent}"
 
 
 def _is_ours(hook: Any) -> bool:
@@ -54,12 +71,20 @@ def _remove_ours(groups: list[Any]) -> list[Any]:
 def add_hook(path: Path, agent: str, program: str) -> bool:
     """Add our hook, replacing an older one. Return whether the file changed."""
     settings = _read(path)
-    groups = settings.get("hooks", {}).get("PreToolUse", [])
-    group = _build_group(agent, program)
-    ours = [item for item in groups if _remove_ours([item]) != [item]]
-    if ours == [group]:
+    events = _build_events(agent, program)
+    existing_hooks = settings.get("hooks", {})
+    changed = False
+    for event_name, group in events.items():
+        groups = existing_hooks.get(event_name, [])
+        ours = [item for item in groups if _remove_ours([item]) != [item]]
+        if ours != [group]:
+            settings.setdefault("hooks", {})[event_name] = [
+                *_remove_ours(groups),
+                group,
+            ]
+            changed = True
+    if not changed:
         return False
-    settings.setdefault("hooks", {})["PreToolUse"] = [*_remove_ours(groups), group]
     _write(path, settings)
     return True
 
@@ -68,14 +93,19 @@ def remove_hook(path: Path) -> bool:
     """Remove our hook and nothing else. Return whether the file changed."""
     settings = _read(path)
     hooks = settings.get("hooks", {})
-    groups = hooks.get("PreToolUse", [])
-    kept = _remove_ours(groups)
-    if kept == groups:
+    changed = False
+    for event_name in _HOOK_EVENTS:
+        groups = hooks.get(event_name, [])
+        kept = _remove_ours(groups)
+        if kept == groups:
+            continue
+        changed = True
+        if kept:
+            hooks[event_name] = kept
+        else:
+            del hooks[event_name]
+    if not changed:
         return False
-    if kept:
-        hooks["PreToolUse"] = kept
-    else:
-        del hooks["PreToolUse"]
     if not hooks:
         del settings["hooks"]
     _write(path, settings)
@@ -104,7 +134,7 @@ def _write(path: Path, settings: dict[str, Any]) -> None:
 
 def main() -> None:
     match sys.argv[1:]:
-        case ["add", ("claude" | "codex") as agent, path, program]:
+        case ["add", ("claude" | "codex" | "gemini") as agent, path, program]:
             changed = add_hook(Path(path), agent, program)
         case ["remove", path]:
             changed = remove_hook(Path(path))

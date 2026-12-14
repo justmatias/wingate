@@ -25,6 +25,6 @@ def write_settings(home: Path) -> Callable[..., None]:
     return write
 
 
-@pytest.fixture(params=["claude", "codex"])
+@pytest.fixture(params=["claude", "codex", "gemini"])
 def agent(request: pytest.FixtureRequest) -> str:
     return str(request.param)

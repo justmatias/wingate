@@ -11,6 +11,9 @@ More Claude settings folders to remove the hook from.
 .PARAMETER CodexHome
 More Codex settings folders to remove the hook from.
 
+.PARAMETER GeminiConfigDir
+More Gemini CLI settings folders to remove the hook from.
+
 .PARAMETER TaskName
 The name of the login task. Tests change it.
 
@@ -22,6 +25,7 @@ param(
     [switch]$Purge,
     [string[]]$ClaudeConfigDir = @(),
     [string[]]$CodexHome = @(),
+    [string[]]$GeminiConfigDir = @(),
     [string]$TaskName = 'Wingate guard',
     [string]$EnvironmentKey = 'HKCU:\Environment'
 )
@@ -52,8 +56,11 @@ function Remove-FromPath {
 if (Test-Path $venvPython) {
     $claudeDefault = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:USERPROFILE '.claude' }
     $codexDefault = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
+    $geminiRoot = if ($env:GEMINI_CLI_HOME) { $env:GEMINI_CLI_HOME } else { $env:USERPROFILE }
+    $geminiDefault = Join-Path $geminiRoot '.gemini'
     foreach ($folder in @($claudeDefault) + $ClaudeConfigDir) { Remove-Hook (Join-Path $folder 'settings.json') }
     foreach ($folder in @($codexDefault) + $CodexHome) { Remove-Hook (Join-Path $folder 'hooks.json') }
+    foreach ($folder in @($geminiDefault) + $GeminiConfigDir) { Remove-Hook (Join-Path $folder 'settings.json') }
 }
 $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 if ($task) {

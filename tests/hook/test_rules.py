@@ -3,14 +3,15 @@ from pathlib import Path
 
 import pytest
 
-from wingate.hook.answers import answer_claude, answer_codex
+from wingate.hook.answers import answer_claude, answer_codex, answer_gemini
 
 from .helpers import (
     build_event,
+    build_gemini_event,
 )
 
 pytestmark = pytest.mark.usefixtures(
-    "_put_wingate_on_path", "claude_home", "codex_home"
+    "_put_wingate_on_path", "claude_home", "codex_home", "gemini_home"
 )
 
 
@@ -93,3 +94,72 @@ def test_command_is_rewritten_when_codex_rules_cannot_match(
     )
     (codex_home / "rules" / "default.rules").write_text(rules, "utf-8")
     assert answer_codex(build_event("npx jest", tmp_path)) is not None
+
+
+def test_command_is_unchanged_when_gemini_policy_may_match(
+    gemini_home: Path, tmp_path: Path, matching_gemini_policy: str
+) -> None:
+    (gemini_home / "policies" / "default.toml").write_text(
+        matching_gemini_policy, "utf-8"
+    )
+    assert answer_gemini(build_gemini_event("npx jest", tmp_path)) is None
+
+
+def test_command_is_unchanged_when_gemini_settings_may_match(
+    gemini_home: Path, tmp_path: Path, matching_gemini_settings: dict[str, object]
+) -> None:
+    (gemini_home / "settings.json").write_text(
+        json.dumps(matching_gemini_settings), "utf-8"
+    )
+    assert answer_gemini(build_gemini_event("npx jest", tmp_path)) is None
+
+
+def test_command_is_unchanged_when_gemini_policy_is_in_dir_path(tmp_path: Path) -> None:
+    target = tmp_path / "sub"
+    (target / ".gemini" / "policies").mkdir(parents=True)
+    policy = (
+        '[[rule]]\ntoolName = "run_shell_command"\n'
+        'commandPrefix = "npx jest"\ndecision = "deny"\n'
+    )
+    (target / ".gemini" / "policies" / "local.toml").write_text(policy, "utf-8")
+    event = build_gemini_event("npx jest", tmp_path, dir_path="sub")
+    assert answer_gemini(event) is None
+
+
+def test_command_is_unchanged_when_gemini_rule_is_in_project_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "project"
+    (project / ".gemini").mkdir(parents=True)
+    settings = {"tools": {"exclude": ["run_shell_command(npx jest)"]}}
+    (project / ".gemini" / "settings.json").write_text(json.dumps(settings), "utf-8")
+    monkeypatch.setenv("GEMINI_PROJECT_DIR", str(project))
+    assert answer_gemini(build_gemini_event("npx jest", tmp_path / "other")) is None
+
+
+def test_command_is_unchanged_when_gemini_settings_are_broken(
+    gemini_home: Path, tmp_path: Path
+) -> None:
+    (gemini_home / "settings.json").write_text("{", "utf-8")
+    assert answer_gemini(build_gemini_event("npx jest", tmp_path)) is None
+
+
+def test_command_is_rewritten_when_gemini_rules_cannot_match(
+    gemini_home: Path, tmp_path: Path
+) -> None:
+    policy = (
+        '[[rule]]\ntoolName = "run_shell_command"\n'
+        'commandPrefix = "git push"\ndecision = "deny"\n'
+        '[[rule]]\ntoolName = "run_shell_command"\n'
+        'commandPrefix = "npx jest"\ndecision = "allow"\n'
+        '[[rule]]\ntoolName = "write_file"\ndecision = "deny"\n'
+    )
+    (gemini_home / "policies" / "default.toml").write_text(policy, "utf-8")
+    settings = {
+        "tools": {
+            "exclude": ["run_shell_command(rm)", "write_file"],
+            "core": ["read_file", "run_shell_command"],
+        }
+    }
+    (gemini_home / "settings.json").write_text(json.dumps(settings), "utf-8")
+    assert answer_gemini(build_gemini_event("npx jest", tmp_path)) is not None

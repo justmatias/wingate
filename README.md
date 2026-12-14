@@ -5,7 +5,7 @@ Wingate lets many AI coding agents work on one Windows PC without using up its m
 | Part | Job |
 |---|---|
 | `wingate` | Makes a heavy command wait for a free slot, then runs it. |
-| `wingate-hook` | Sends heavy commands from Claude Code and Codex to `wingate`. |
+| `wingate-hook` | Sends heavy commands from Claude Code, Codex and Gemini CLI to `wingate`. |
 | `wingate-guard` | Stops the biggest test or build process when memory is almost gone. |
 
 ## Install
@@ -15,15 +15,17 @@ You need Windows on x64 and Python 3.11 or newer. The installer downloads one sm
 ```powershell
 git clone https://github.com/justmatias/wingate
 cd wingate
-powershell -ExecutionPolicy Bypass -File install.ps1 -ClaudeHook -CodexHook
+powershell -ExecutionPolicy Bypass -File install.ps1 -ClaudeHook -CodexHook -GeminiHook
 ```
 
 | Option | Effect |
 |---|---|
 | `-ClaudeHook` | Add the hook to Claude Code. A backup of its settings is made first. |
 | `-CodexHook` | Add the hook to Codex. A backup of its settings is made first. |
+| `-GeminiHook` | Add the hook to Gemini CLI. A backup of its settings is made first. |
 | `-ClaudeConfigDir <folder>` | Add the hook to one more Claude folder, such as a profile. |
 | `-CodexHome <folder>` | Add the hook to one more Codex folder. |
+| `-GeminiConfigDir <folder>` | Add the hook to one more Gemini CLI `.gemini` folder. |
 | `-NoGuard` | Do not start the guard at login. |
 | `-Python <path>` | Use this Python. |
 

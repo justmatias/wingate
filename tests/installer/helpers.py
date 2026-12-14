@@ -33,12 +33,17 @@ class Installation:
         return self.folder / "codex" / "hooks.json"
 
     @property
+    def gemini(self) -> Path:
+        return self.folder / "gemini" / ".gemini" / "settings.json"
+
+    @property
     def environment(self) -> dict[str, str]:
         return {
             "LOCALAPPDATA": str(self.folder / "local"),
             "WINGATE_HOME": str(self.state),
             "CLAUDE_CONFIG_DIR": str(self.claude.parent),
             "CODEX_HOME": str(self.codex.parent),
+            "GEMINI_CLI_HOME": str(self.gemini.parent.parent),
         }
 
     def read_path(self) -> str:
@@ -46,8 +51,10 @@ class Installation:
             return str(winreg.QueryValueEx(key, "Path")[0])
 
     def read_everything(self) -> dict[str, str]:
-        files = (self.claude, self.codex, self.state / "config.json")
-        texts = {path.name: path.read_text("utf-8") for path in files}
+        files = (self.claude, self.codex, self.gemini, self.state / "config.json")
+        texts = {
+            f"{path.parent.name}/{path.name}": path.read_text("utf-8") for path in files
+        }
         backups = len(list(self.folder.rglob("*.bak-wingate-*")))
         return {**texts, "path": self.read_path(), "backups": str(backups)}
 
