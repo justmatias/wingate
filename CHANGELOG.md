@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v0.2.1 (2026-12-14)
+
+### Chores
+
+- **deps**: Bump https://github.com/justmatias/rulepack
+  ([#9](https://github.com/justmatias/wingate/pull/9),
+  [`0fa44c3`](https://github.com/justmatias/wingate/commit/0fa44c34145200218fd3f7af5fdeab52e5524b18))
+
+- **deps**: Bump justmatias/rulepack from 0.18.0 to 0.25.0
+  ([#8](https://github.com/justmatias/wingate/pull/8),
+  [`e88a05c`](https://github.com/justmatias/wingate/commit/e88a05ce27fd874ee2b8c53a03c5eb4bcd4ed8ea))
+
+
 ## v0.2.0 (2026-12-05)
 
 ### Bug Fixes
