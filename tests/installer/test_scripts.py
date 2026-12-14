@@ -36,10 +36,11 @@ def test_nothing_is_duplicated_when_installed_twice(
     installation: Installation, run_installer: Callable[..., None]
 ) -> None:
     before = installation.read_everything()
-    run_installer("install.ps1", "-NoGuard", "-ClaudeHook", "-CodexHook")
+    run_installer("install.ps1", "-NoGuard", "-ClaudeHook", "-CodexHook", "-GeminiHook")
     assert installation.read_everything() == before
     assert installation.claude.read_text("utf-8").count("wingate-hook.exe") == 1
     assert installation.codex.read_text("utf-8").count("wingate-hook.exe") == 1
+    assert installation.gemini.read_text("utf-8").count("wingate-hook.exe") == 2
 
 
 def test_user_settings_are_kept_when_installed_twice(
@@ -57,6 +58,9 @@ def test_only_our_changes_go_when_uninstalled(
     run_installer("uninstall.ps1")
     assert json.loads(installation.claude.read_text("utf-8")) == {
         "hooks": {"PreToolUse": [{"hooks": [{"command": "other.exe"}]}]}
+    }
+    assert json.loads(installation.gemini.read_text("utf-8")) == {
+        "hooks": {"BeforeTool": [{"hooks": [{"command": "other.exe"}]}]}
     }
     assert installation.read_path() == r"%USERPROFILE%\other"
     assert not installation.program.exists()

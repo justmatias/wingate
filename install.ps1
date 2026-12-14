@@ -11,11 +11,17 @@ Add the hook to Claude Code's settings, after backing them up.
 .PARAMETER CodexHook
 Add the hook to Codex's settings, after backing them up.
 
+.PARAMETER GeminiHook
+Add the hook to Gemini CLI's settings, after backing them up.
+
 .PARAMETER ClaudeConfigDir
 More Claude settings folders that get the hook.
 
 .PARAMETER CodexHome
 More Codex settings folders that get the hook.
+
+.PARAMETER GeminiConfigDir
+More Gemini CLI settings folders that get the hook.
 
 .PARAMETER Python
 The Python to use. It must be 3.11 or newer.
@@ -31,8 +37,10 @@ param(
     [switch]$NoGuard,
     [switch]$ClaudeHook,
     [switch]$CodexHook,
+    [switch]$GeminiHook,
     [string[]]$ClaudeConfigDir = @(),
     [string[]]$CodexHome = @(),
+    [string[]]$GeminiConfigDir = @(),
     [string]$Python,
     [string]$TaskName = 'Wingate guard',
     [string]$EnvironmentKey = 'HKCU:\Environment'
@@ -149,5 +157,10 @@ if ($CodexHook) {
     $default = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
     foreach ($folder in @($default) + $CodexHome) { Add-Hook 'codex' (Join-Path $folder 'hooks.json') }
     Write-Output 'Codex ignores a new hook until you trust it. Start Codex, type /hooks, review the wingate hook and trust it.'
+}
+if ($GeminiHook) {
+    $geminiRoot = if ($env:GEMINI_CLI_HOME) { $env:GEMINI_CLI_HOME } else { $env:USERPROFILE }
+    $default = Join-Path $geminiRoot '.gemini'
+    foreach ($folder in @($default) + $GeminiConfigDir) { Add-Hook 'gemini' (Join-Path $folder 'settings.json') }
 }
 Write-Output "Installed in $destination. Open a new terminal, then try: wingate status"

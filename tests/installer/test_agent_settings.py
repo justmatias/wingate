@@ -20,9 +20,18 @@ def test_other_hooks_are_kept_when_hook_is_added(tmp_path: Path, agent: str) -> 
     path.write_text(json.dumps(OTHER_HOOKS), encoding="utf-8")
     assert add_hook(path, agent, PROGRAM)
     settings = json.loads(path.read_text(encoding="utf-8"))
-    first, ours = settings["hooks"]["PreToolUse"]
-    assert first == {"matcher": "*", "hooks": [{"command": "other.exe"}]}
-    assert PROGRAM in ours["hooks"][0]["command"]
+    if agent == "gemini":
+        assert settings["hooks"]["PreToolUse"] == [
+            {"matcher": "*", "hooks": [{"command": "other.exe"}]}
+        ]
+        for event_name in ("BeforeTool", "AfterTool"):
+            (ours,) = settings["hooks"][event_name]
+            assert PROGRAM in ours["hooks"][0]["command"]
+            assert ours["hooks"][0]["timeout"] == 10_000
+    else:
+        first, ours = settings["hooks"]["PreToolUse"]
+        assert first == {"matcher": "*", "hooks": [{"command": "other.exe"}]}
+        assert PROGRAM in ours["hooks"][0]["command"]
     assert settings["theme"] == "oscuro ñ"
     assert settings["hooks"]["Stop"] == [{"hooks": [{"command": "stop.exe"}]}]
 
@@ -46,7 +55,8 @@ def test_old_hook_is_replaced_when_program_moves(tmp_path: Path, agent: str) -> 
     path = tmp_path / "settings.json"
     add_hook(path, agent, r"D:\old\wingate-hook.exe")
     add_hook(path, agent, PROGRAM)
-    assert path.read_text(encoding="utf-8").count("wingate-hook.exe") == 1
+    expected = 2 if agent == "gemini" else 1
+    assert path.read_text(encoding="utf-8").count("wingate-hook.exe") == expected
 
 
 def test_file_is_restored_when_hook_is_removed(tmp_path: Path, agent: str) -> None:
@@ -92,6 +102,24 @@ def test_codex_command_is_quoted_when_path_has_spaces(tmp_path: Path) -> None:
     add_hook(path, "codex", PROGRAM)
     group = json.loads(path.read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]
     assert group["hooks"][0]["command"] == f"& '{PROGRAM}' codex"
+
+
+def test_gemini_command_is_bare_when_path_is_simple(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    add_hook(path, "gemini", r"C:\Users\a\wingate-hook.exe")
+    hooks = json.loads(path.read_text(encoding="utf-8"))["hooks"]
+    for event_name in ("BeforeTool", "AfterTool"):
+        group = hooks[event_name][0]
+        assert group["matcher"] == "run_shell_command"
+        assert group["hooks"][0]["command"] == r"C:\Users\a\wingate-hook.exe gemini"
+        assert group["hooks"][0]["timeout"] == 10_000
+
+
+def test_gemini_command_is_quoted_when_path_has_spaces(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    add_hook(path, "gemini", PROGRAM)
+    group = json.loads(path.read_text(encoding="utf-8"))["hooks"]["BeforeTool"][0]
+    assert group["hooks"][0]["command"] == f"& '{PROGRAM}' gemini"
 
 
 def test_file_is_kept_when_it_is_broken(tmp_path: Path, agent: str) -> None:

@@ -7,10 +7,10 @@ import pytest
 
 from wingate.hook.cli import main
 
-from .helpers import build_event, decode_rewritten_command
+from .helpers import build_event, build_gemini_event, decode_rewritten_command
 
 pytestmark = pytest.mark.usefixtures(
-    "_put_wingate_on_path", "claude_home", "codex_home"
+    "_put_wingate_on_path", "claude_home", "codex_home", "gemini_home"
 )
 
 
@@ -20,7 +20,12 @@ def test_answer_is_printed_when_agent_sends_an_event(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    text = json.dumps(build_event("npx jest 'é'", tmp_path)).encode()
+    event = (
+        build_gemini_event("npx jest 'é'", tmp_path)
+        if agent == "gemini"
+        else build_event("npx jest 'é'", tmp_path)
+    )
+    text = json.dumps(event).encode()
     monkeypatch.setattr(sys, "argv", ["wingate-hook", agent])
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(text)))
     main()

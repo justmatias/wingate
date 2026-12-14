@@ -2,17 +2,18 @@ from pathlib import Path
 
 import pytest
 
-from wingate.hook.answers import answer_claude, answer_codex
+from wingate.hook.answers import answer_claude, answer_codex, answer_gemini
 
 from .helpers import (
     build_event,
+    build_gemini_event,
     decode_rewritten_command,
     read_hook_output,
     read_rewritten_command,
 )
 
 pytestmark = pytest.mark.usefixtures(
-    "_put_wingate_on_path", "claude_home", "codex_home"
+    "_put_wingate_on_path", "claude_home", "codex_home", "gemini_home"
 )
 
 
@@ -106,3 +107,67 @@ def test_command_is_unchanged_when_wingate_is_not_on_path(
 def test_command_is_unchanged_when_result_is_too_long(tmp_path: Path) -> None:
     event = build_event(f"npx jest {'x' * 20_000}", tmp_path)
     assert answer_claude(event) is None
+
+
+def test_gemini_command_is_rewritten_when_heavy(tmp_path: Path) -> None:
+    answer = answer_gemini(build_gemini_event("npx jest", tmp_path))
+    output = read_hook_output(answer)
+    assert output["hookEventName"] == "BeforeTool"
+    assert read_rewritten_command(answer) == (
+        "wingate --shell powershell --encoded bnB4IGplc3Q=; exit $LASTEXITCODE "
+        "# npx jest [queued]"
+    )
+
+
+def test_gemini_tool_input_fields_are_kept_when_rewritten(tmp_path: Path) -> None:
+    event = build_gemini_event(
+        "npx jest", tmp_path, dir_path="packages/app", is_background=True
+    )
+    answer = answer_gemini(event)
+    tool_input = read_hook_output(answer)["tool_input"]
+    assert isinstance(tool_input, dict)
+    assert tool_input["dir_path"] == "packages/app"
+    assert tool_input["description"] == "run tests"
+    assert tool_input["is_background"] is True
+
+
+def test_gemini_command_is_unchanged_when_light_or_not_shell(tmp_path: Path) -> None:
+    assert answer_gemini(build_gemini_event("grep jest package.json", tmp_path)) is None
+    assert (
+        answer_gemini(build_gemini_event("npx jest", tmp_path, tool="read_file"))
+        is None
+    )
+
+
+def test_gemini_advises_after_tool_when_command_has_other_parts(tmp_path: Path) -> None:
+    command = "rm -rf dist && npm run build"
+    assert answer_gemini(build_gemini_event(command, tmp_path)) is None
+    after = answer_gemini(build_gemini_event(command, tmp_path, event_name="AfterTool"))
+    output = read_hook_output(after)
+    assert output["hookEventName"] == "AfterTool"
+    assert "Next time" in str(output["additionalContext"])
+
+
+def test_gemini_adds_context_after_tool_when_command_was_queued(tmp_path: Path) -> None:
+    rewritten = read_rewritten_command(
+        answer_gemini(build_gemini_event("npx jest", tmp_path))
+    )
+    after = answer_gemini(
+        build_gemini_event(rewritten, tmp_path, event_name="AfterTool")
+    )
+    output = read_hook_output(after)
+    assert output["hookEventName"] == "AfterTool"
+    assert "exit code 75" in str(output["additionalContext"])
+    assert (
+        answer_gemini(
+            build_gemini_event(
+                "grep jest package.json", tmp_path, event_name="AfterTool"
+            )
+        )
+        is None
+    )
+
+
+def test_gemini_command_is_unchanged_when_result_is_too_long(tmp_path: Path) -> None:
+    event = build_gemini_event(f"npx jest {'x' * 20_000}", tmp_path)
+    assert answer_gemini(event) is None

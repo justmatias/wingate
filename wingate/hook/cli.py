@@ -6,9 +6,13 @@ import sys
 
 from wingate.core.state import append_log, find_home
 
-from .answers import answer_claude, answer_codex
+from .answers import answer_claude, answer_codex, answer_gemini
 
-_ANSWERS = {"claude": answer_claude, "codex": answer_codex}
+_ANSWERS = {
+    "claude": answer_claude,
+    "codex": answer_codex,
+    "gemini": answer_gemini,
+}
 
 
 def main() -> None:

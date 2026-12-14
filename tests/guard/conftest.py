@@ -88,6 +88,10 @@ def stoppable_command(request: pytest.FixtureRequest) -> RuntimeCommand:
             "node.exe", r"node C:\npm\node_modules\@openai\codex\bin\codex.js jest "
         ),
         RuntimeCommand(
+            "node.exe",
+            r"node C:\npm\node_modules\@google\gemini-cli\dist\index.js jest",
+        ),
+        RuntimeCommand(
             "node.exe", r"node C:\app\node_modules\jest-mcp-server\index.js"
         ),
         RuntimeCommand(
