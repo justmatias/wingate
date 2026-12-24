@@ -10,12 +10,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::commands::{
-    StartableCommand, describe_current_folder, prepare_program, prepare_shell_command,
-};
+use super::commands::{StartableCommand, describe_current_folder, prepare_program};
+use super::hold::{hold, is_in_queued_command, keep};
 use super::queue::{HeldSlot, Queue, WaitError, tell};
-use crate::shared::encoding::{CommandError, decode_command};
-use crate::shared::kills::{CUT_SHORT_EXIT_CODE, find_kill, name_job};
+use crate::shared::errors::CommandError;
+use crate::shared::kills::{CUT_SHORT_EXIT_CODE, KEEP_OPTION, find_kill, name_job};
 use crate::shared::show;
 use crate::shared::state::{append_log, find_home};
 use crate::shared::win32::{self, Cancellation, Job};
@@ -25,6 +24,7 @@ Makes a heavy command wait its turn, then runs it.
 
 wingate <command> [args...]   wait for a free slot, then run the command
 wingate -- <command> [args]   the same, for a command that is named like an option
+wingate hold [id]; <commands>  in a shell: wait for a slot, and hold it until the shell ends
 wingate status                show the slots, the line and the free memory
 wingate --version             show the version
 ";
@@ -51,9 +51,12 @@ pub fn main() -> i32 {
         }
         ["status"] => return show_status(),
         ["--", ..] => prepare_program(&arguments[1..]),
-        ["--shell", shell_name, "--encoded", encoded] => {
-            decode_command(encoded).and_then(|command| prepare_shell_command(shell_name, &command))
+        ["hold", ref id @ ..] => {
+            hold(id.first().unwrap_or(&""));
+            return 0;
         }
+        // The guard reads the ID from this command line.
+        [KEEP_OPTION, _id, ref shells @ ..] => return i32::from(keep(shells).is_err()),
         [option, ..] if option.starts_with('-') => {
             Err(CommandError::new(format!("unknown option: {option}"), 2))
         }
@@ -86,7 +89,7 @@ fn show_status() -> i32 {
 
 fn run_command(home: &Path, command: &StartableCommand) -> io::Result<i32> {
     let cancellation = Cancellation::listen()?;
-    if env::var(HELD_VARIABLE).is_ok_and(|value| value == "1") {
+    if env::var(HELD_VARIABLE).is_ok_and(|value| value == "1") || is_in_queued_command() {
         let process = win32::start_process(&command.executable, &command.command_line, None)?;
         let exit_code = process.wait(&cancellation)?;
         return Ok(exit_code.unwrap_or(CANCELLED_EXIT_CODE).cast_signed());

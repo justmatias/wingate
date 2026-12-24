@@ -21,7 +21,15 @@ wingate-setup add-hook <claude|codex|gemini> <file> <wingate-hook.exe>
 wingate-setup remove-hook <file>
 ";
 const HOOK_PROGRAM: &str = "wingate-hook.exe";
-const HOOK_EVENTS: [&str; 3] = ["PreToolUse", "BeforeTool", "AfterTool"];
+const HOOK_EVENTS: [&str; 5] = [
+    "PreToolUse",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "BeforeTool",
+    "AfterTool",
+];
+/// Claude asks about each part of a command. This part runs nothing.
+const CLAUDE_RULES: [&str; 2] = ["Bash(wingate hold:*)", "PowerShell(wingate hold:*)"];
 const TIMEOUT_S: u32 = 10;
 const TIMEOUT_MS: u32 = 10_000;
 
@@ -85,6 +93,23 @@ fn add_hook(path: &Path, agent: &str, program: &str) -> SetupResult<bool> {
         *groups = groups.iter().filter_map(without_ours).collect();
         groups.push(group);
     }
+    if agent == "claude" {
+        let permissions = settings.as_object_mut().ok_or("it is not a JSON object")?;
+        let permissions = permissions
+            .entry("permissions")
+            .or_insert_with(|| json!({}));
+        let permissions = permissions.as_object_mut();
+        let permissions = permissions.ok_or("its permissions are not a JSON object")?;
+        let allowed = permissions.entry("allow").or_insert_with(|| json!([]));
+        let allowed = allowed
+            .as_array_mut()
+            .ok_or("its allowed rules are not a list")?;
+        for rule in CLAUDE_RULES {
+            if !allowed.iter().any(|allowed| allowed == rule) {
+                allowed.push(rule.into());
+            }
+        }
+    }
     write_change(path, &before, &settings)
 }
 
@@ -110,7 +135,31 @@ fn remove_hook(path: &Path) -> SetupResult<bool> {
             .ok_or("it is not a JSON object")?
             .shift_remove("hooks");
     }
+    remove_claude_rules(&mut settings);
     write_change(path, &before, &settings)
+}
+
+/// Remove our rules, and the lists that held nothing else.
+fn remove_claude_rules(settings: &mut Value) {
+    let Some(permissions) = settings
+        .get_mut("permissions")
+        .and_then(Value::as_object_mut)
+    else {
+        return;
+    };
+    let Some(allowed) = permissions.get_mut("allow").and_then(Value::as_array_mut) else {
+        return;
+    };
+    let count = allowed.len();
+    allowed.retain(|rule| !CLAUDE_RULES.iter().any(|ours| rule == ours));
+    if allowed.is_empty() && count > 0 {
+        permissions.shift_remove("allow");
+        if permissions.is_empty() {
+            settings
+                .as_object_mut()
+                .map(|settings| settings.shift_remove("permissions"));
+        }
+    }
 }
 
 fn build_events(agent: &str, program: &str) -> Vec<(&'static str, Value)> {
@@ -119,10 +168,10 @@ fn build_events(agent: &str, program: &str) -> Vec<(&'static str, Value)> {
             let hook = json!({
                 "type": "command", "command": program, "args": ["claude"], "timeout": TIMEOUT_S,
             });
-            vec![(
-                "PreToolUse",
-                json!({"matcher": "Bash|PowerShell", "hooks": [hook]}),
-            )]
+            let group = json!({"matcher": "Bash|PowerShell", "hooks": [hook]});
+            ["PreToolUse", "PostToolUse", "PostToolUseFailure"]
+                .map(|event_name| (event_name, group.clone()))
+                .to_vec()
         }
         "gemini" => {
             let command = build_powershell_command(program, agent);
@@ -133,7 +182,8 @@ fn build_events(agent: &str, program: &str) -> Vec<(&'static str, Value)> {
         _ => {
             let command = build_powershell_command(program, agent);
             let hook = json!({"type": "command", "command": command, "timeout": TIMEOUT_S});
-            vec![("PreToolUse", json!({"matcher": "Bash", "hooks": [hook]}))]
+            let group = json!({"matcher": "Bash", "hooks": [hook]});
+            vec![("PreToolUse", group.clone()), ("PostToolUse", group)]
         }
     }
 }

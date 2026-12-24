@@ -44,9 +44,9 @@ wingate status
 
 - **To skip the queue once:** put `WINGATE_BYPASS=1` in the command (`$env:WINGATE_BYPASS='1'` in PowerShell).
 - **To skip it for a whole session:** start the agent with `WINGATE_DISABLE=1` set.
-- **Exit code 75:** the guard stopped the command because memory ran out. It is not a test failure. Retry later.
+- **If the guard stops a command** because memory ran out, the agent is told. It is not a test failure. Retry later. A command that you started with `wingate` ends with exit code 75.
 - **To see what the guard would stop:** `wingate-guard --once`.
-- **Watchers and servers never wait,** such as `jest --watch` or `nest start`. They do not end by themselves, so they would keep their slot forever.
+- **Watchers and servers never wait,** such as `jest --watch` or `nest start`. They do not end by themselves, so they would keep their slot forever. A command that also starts one, such as `npm run build && npm start`, does not wait either: the agent is told to split it.
 
 ## Settings
 
@@ -86,15 +86,16 @@ Measured on a PC with 16 GB of RAM and 16 logical processors. At rest, it had 21
 
 ## Your agent's permissions
 
-Wingate never approves a command for you. Agents check their rules against the command that the hook returns, so a rewritten command could slip past a rule. This is how Wingate handles that:
+Wingate never approves a command for you. The hook only adds a first part, which waits for a slot and does nothing else:
 
-- **Rules that forbid a command, or ask about it:** if one may match, the hook leaves the command unchanged. The agent applies its rule, and the command skips the queue.
-- **Commands that also do other things,** such as `rm -rf dist && npm test`: the hook leaves them unchanged too, because hiding the first part could skip a safety prompt. Only known-harmless parts, such as `cd`, `tail` or `npm ci`, may join a heavy one, in simple syntax: no variables, no `$(...)`, no writing to files. The agent is told to run the heavy part on its own next time.
-- **Rules that allow a command,** such as `Bash(npx jest:*)`: they do not match the rewritten command, so the agent may ask you again.
-- **Never allow every `wingate` command.** That would allow any command at all.
-- **Rules that the hook cannot see,** such as those from a command-line option or the Windows registry, are not checked.
+```text
+npm test                              what the agent sends
+wingate hold 3f2a91c0; npm test       what runs
+```
 
-Approval prompts show the encoded command, followed by a comment with the original.
+Agents check every part of a command against their rules, so your rules work as before. The slot is free again when the whole command ends.
+
+For Claude Code, the installer also allows `wingate hold`, so that Claude does not ask about it. **Never allow every `wingate` command.** That would allow any command at all.
 
 In Codex's sandbox, commands wait in line as usual. They are missing from the log, and `wingate status` shows `?` or leaves them out, because the sandbox forbids writing there.
 
@@ -102,9 +103,9 @@ In Codex's sandbox, commands wait in line as usual. They are missing from the lo
 
 - Memory can run out between two guard checks.
 - The guard stops one process at a time. If a tool starts many, it may need several rounds.
-- Work handed to a Windows service or a scheduled task is not stopped with its command.
+- Work handed to a Windows service or a scheduled task is not stopped with its `wingate` command.
 - The queue limits how many commands run, not how big each one is.
-- A `cd` inside a queued command does not change the agent's folder afterwards.
+- A command keeps its slot until all of it ends, not only its heavy part.
 - Version 1 does not cover WSL, commands inside Docker, other agents' hooks or Windows on ARM.
 
 ## License

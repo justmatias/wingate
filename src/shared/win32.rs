@@ -7,7 +7,7 @@ use std::ffi::c_void;
 use std::fs::File;
 use std::io;
 use std::mem;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::process;
 use std::ptr;
@@ -19,8 +19,9 @@ use windows_sys::Wdk::System::Threading::{
     NtQueryInformationProcess, ProcessCommandLineInformation,
 };
 use windows_sys::Win32::Foundation::{
-    ERROR_IO_PENDING, ERROR_LOCK_VIOLATION, FILETIME, HANDLE, INVALID_HANDLE_VALUE, SYSTEMTIME,
-    UNICODE_STRING, WAIT_FAILED, WAIT_OBJECT_0,
+    ERROR_IO_PENDING, ERROR_LOCK_VIOLATION, FILETIME, HANDLE, HANDLE_FLAG_INHERIT,
+    INVALID_HANDLE_VALUE, SYSTEMTIME, SetHandleInformation, UNICODE_STRING, WAIT_FAILED,
+    WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Security::{
     EqualSid, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser,
@@ -28,13 +29,16 @@ use windows_sys::Win32::Security::{
 use windows_sys::Win32::Storage::FileSystem::{
     LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, LockFileEx,
 };
-use windows_sys::Win32::System::Console::{CTRL_BREAK_EVENT, CTRL_C_EVENT, SetConsoleCtrlHandler};
+use windows_sys::Win32::System::Console::{
+    CTRL_BREAK_EVENT, CTRL_C_EVENT, GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE,
+    STD_OUTPUT_HANDLE, SetConsoleCtrlHandler,
+};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::IO::OVERLAPPED;
 use windows_sys::Win32::System::JobObjects::{
-    CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation, OpenJobObjectW,
     QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
@@ -50,8 +54,9 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, INFINITE,
     InitializeProcThreadAttributeList, OpenProcess, OpenProcessToken,
     PROC_THREAD_ATTRIBUTE_JOB_LIST, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_TERMINATE, QueryFullProcessImageNameW, STARTUPINFOEXW, STARTUPINFOW, SetEvent,
-    TerminateProcess, UpdateProcThreadAttribute, WaitForMultipleObjects, WaitForSingleObject,
+    PROCESS_SET_QUOTA, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW,
+    STARTUPINFOEXW, STARTUPINFOW, SetEvent, TerminateProcess, UpdateProcThreadAttribute,
+    WaitForMultipleObjects, WaitForSingleObject,
 };
 use windows_sys::core::BOOL;
 
@@ -161,14 +166,20 @@ fn build_job_path(name: &str) -> Vec<u16> {
     to_wide(&format!("Local\\{name}"))
 }
 
-/// A named Job Object that stops its processes when it is dropped.
+/// A named Job Object.
 pub struct Job(OwnedHandle);
 
 impl Job {
-    pub fn create(name: &str) -> io::Result<Self> {
+    /// Create a job that only gives its processes a name to be found by.
+    pub fn create_for_finding(name: &str) -> io::Result<Self> {
         let path = build_job_path(name);
         // SAFETY: the name ends with a zero.
-        let job = own(unsafe { CreateJobObjectW(ptr::null(), path.as_ptr()) })?;
+        own(unsafe { CreateJobObjectW(ptr::null(), path.as_ptr()) }).map(Self)
+    }
+
+    /// Create a job that stops its processes when it is dropped.
+    pub fn create(name: &str) -> io::Result<Self> {
+        let Self(job) = Self::create_for_finding(name)?;
         let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         // SAFETY: the structure is the one that this kind of information needs.
@@ -181,6 +192,14 @@ impl Job {
             )
         })?;
         Ok(Self(job))
+    }
+
+    /// Add a process, and with it every process that it starts from now on.
+    pub fn add(&self, process: &OpenedProcess) -> io::Result<()> {
+        // SAFETY: both handles are open.
+        check(unsafe {
+            AssignProcessToJobObject(self.0.as_raw_handle(), process.0.as_raw_handle())
+        })
     }
 
     pub fn stop_processes(&self, exit_code: u32) -> io::Result<()> {
@@ -206,10 +225,10 @@ impl Job {
 
 static CANCELLED: OnceLock<OwnedHandle> = OnceLock::new();
 
-/// Tells when the user presses Ctrl+C.
-pub struct Cancellation(&'static OwnedHandle);
+/// Tells when to give up: the user presses Ctrl+C, or a process ends.
+pub struct Cancellation<'a>(BorrowedHandle<'a>);
 
-impl Cancellation {
+impl Cancellation<'static> {
     /// Report Ctrl+C from now on, instead of ending the program at once.
     pub fn listen() -> io::Result<Self> {
         // SAFETY: an event needs neither attributes nor a name.
@@ -217,13 +236,20 @@ impl Cancellation {
         let event = CANCELLED.get_or_init(|| event);
         // SAFETY: the handler lives as long as the program.
         check(unsafe { SetConsoleCtrlHandler(Some(handle_console_event), 1) })?;
-        Ok(Self(event))
+        Ok(Self(event.as_handle()))
+    }
+}
+
+impl Cancellation<'_> {
+    pub fn wait(&self) {
+        // SAFETY: the handle is open while it is borrowed.
+        unsafe { WaitForSingleObject(self.0.as_raw_handle(), INFINITE) };
     }
 
-    /// Sleep. Returns true, at once, if the user cancels.
+    /// Sleep. Returns true, at once, if it is time to give up.
     pub fn sleep(&self, duration: Duration) -> bool {
         let milliseconds = u32::try_from(duration.as_millis()).unwrap_or(INFINITE - 1);
-        // SAFETY: the event is never closed.
+        // SAFETY: the handle is open while it is borrowed.
         unsafe { WaitForSingleObject(self.0.as_raw_handle(), milliseconds) == WAIT_OBJECT_0 }
     }
 }
@@ -236,6 +262,20 @@ unsafe extern "system" fn handle_console_event(kind: u32) -> BOOL {
         }
         _ => 0,
     }
+}
+
+/// Do not pass our input and output on to the processes we start. Otherwise, whoever
+/// reads our output would wait for them to end too.
+pub fn keep_own_streams() -> io::Result<()> {
+    for kind in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: the call takes no pointers.
+        let handle = unsafe { GetStdHandle(kind) };
+        if !handle.is_null() {
+            // SAFETY: as above.
+            check(unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) })?;
+        }
+    }
+    Ok(())
 }
 
 /// Set a variable that the processes we start will see.
@@ -391,6 +431,20 @@ impl OpenedProcess {
         Self::open_with(access, process_id)
     }
 
+    /// Open a process to wait for its end, and to add it to a job.
+    pub fn open_for_watching(process_id: u32) -> io::Result<Self> {
+        let access = PROCESS_QUERY_LIMITED_INFORMATION
+            | PROCESS_SYNCHRONIZE
+            | PROCESS_SET_QUOTA
+            | PROCESS_TERMINATE;
+        Self::open_with(access, process_id)
+    }
+
+    /// Needs a process from `open_for_watching`.
+    pub fn when_ended(&self) -> Cancellation<'_> {
+        Cancellation(self.0.as_handle())
+    }
+
     fn open_with(access: u32, process_id: u32) -> io::Result<Self> {
         // SAFETY: the call takes no pointers.
         own(unsafe { OpenProcess(access, 0, process_id) }).map(Self)
@@ -515,12 +569,12 @@ impl UserId {
 }
 
 /// The programs that led to this process, nearest first.
-pub fn list_ancestor_paths() -> io::Result<Vec<PathBuf>> {
+pub fn list_ancestors() -> io::Result<Vec<(u32, PathBuf)>> {
     let parents: HashMap<u32, u32> = list_processes()?
         .into_iter()
         .map(|entry| (entry.process_id, entry.parent_process_id))
         .collect();
-    let mut paths = Vec::new();
+    let mut ancestors = Vec::new();
     let mut seen = vec![0, process::id()];
     let mut process_id = process::id();
     while let Some(parent) = parents.get(&process_id)
@@ -529,8 +583,8 @@ pub fn list_ancestor_paths() -> io::Result<Vec<PathBuf>> {
         process_id = *parent;
         seen.push(process_id);
         if let Ok(path) = OpenedProcess::open(process_id).and_then(|opened| opened.read_path()) {
-            paths.push(path);
+            ancestors.push((process_id, path));
         }
     }
-    Ok(paths)
+    Ok(ancestors)
 }

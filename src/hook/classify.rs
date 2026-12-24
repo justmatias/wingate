@@ -91,7 +91,42 @@ pub fn is_heavy(command: &str, shell: Shell) -> bool {
     };
     split_commands(command, shell)
         .iter()
-        .any(|words| is_heavy_command(words) && !ends_at_once(words))
+        .any(|words| is_heavy_tool(words) && !is_watcher(words) && !ends_at_once(words))
+}
+
+/// Whether a part of the command runs until somebody stops it, such as `npm start`.
+pub fn is_endless(command: &str, shell: Shell) -> bool {
+    split_commands(command, shell)
+        .iter()
+        .any(|words| is_endless_command(words))
+}
+
+fn is_endless_command(words: &[String]) -> bool {
+    let words = strip_prefixes(words);
+    let [program, arguments @ ..] = words else {
+        return false;
+    };
+    if is_watcher(words) && is_heavy_tool(words) {
+        return true;
+    }
+    let program = read_program_name(program);
+    let rest = drop_options(arguments, &program);
+    let first = rest.first().map_or("", String::as_str);
+    let runs_until_stopped = |name: &str| {
+        let mut parts = name.split([':', '-']);
+        let is_server = matches!(parts.next(), Some("start" | "dev" | "serve" | "preview"));
+        is_server || name.split([':', '-']).any(|part| part == "watch")
+    };
+    match program.as_str() {
+        "npx" | "bunx" | "pnpx" => is_endless_command(&rest),
+        "nest" | "nx" | "next" | "vite" => runs_until_stopped(first),
+        "npm" | "pnpm" | "yarn" | "bun" => match first {
+            "exec" | "dlx" => is_endless_command(&rest[1..]),
+            "run" | "run-script" => rest.get(1).is_some_and(|script| runs_until_stopped(script)),
+            script => runs_until_stopped(script),
+        },
+        _ => false,
+    }
 }
 
 /// Split shell code into simple commands, each a list of words.
@@ -328,12 +363,12 @@ impl Splitter {
     }
 }
 
-pub fn is_word_character(character: char) -> bool {
+fn is_word_character(character: char) -> bool {
     character.is_alphanumeric() || character == '_'
 }
 
 /// The program that a word names, without its folder and extension.
-pub fn read_program_name(word: &str) -> String {
+fn read_program_name(word: &str) -> String {
     let name = word
         .rsplit(['/', '\\'])
         .next()
@@ -347,7 +382,7 @@ pub fn read_program_name(word: &str) -> String {
 }
 
 /// Whether a word is `NAME=value`.
-pub fn is_assignment(word: &str) -> bool {
+fn is_assignment(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
         name.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_')
             && name
@@ -357,7 +392,7 @@ pub fn is_assignment(word: &str) -> bool {
 }
 
 /// Drop what may come before the program, such as `VAR=x` or `time`.
-pub fn strip_prefixes(mut words: &[String]) -> &[String] {
+fn strip_prefixes(mut words: &[String]) -> &[String] {
     while let [first, rest @ ..] = words {
         if first.starts_with('$') && rest.first().is_some_and(|next| next == "=") {
             words = &rest[1..];
@@ -375,7 +410,7 @@ pub fn strip_prefixes(mut words: &[String]) -> &[String] {
 }
 
 /// Drop the options of a package manager, and the values of those that take one.
-pub fn drop_options(words: &[String], program: &str) -> Vec<String> {
+fn drop_options(words: &[String], program: &str) -> Vec<String> {
     // pnpm has `-w` too, but there it takes no value.
     let takes_value = |word: &str| {
         OPTIONS_WITH_VALUE.contains(&word) || (word == "-w" && matches!(program, "npm" | "npx"))
@@ -391,19 +426,15 @@ pub fn drop_options(words: &[String], program: &str) -> Vec<String> {
     kept
 }
 
-pub fn is_heavy_command(words: &[String]) -> bool {
+fn is_heavy_tool(words: &[String]) -> bool {
     let words = strip_prefixes(words);
     let [program, arguments @ ..] = words else {
         return false;
     };
-    // It would hold its slot forever.
-    if is_watcher(words) {
-        return false;
-    }
     let program = read_program_name(program);
     let first = arguments.first().map_or("", String::as_str);
     match program.as_str() {
-        "npx" | "bunx" | "pnpx" => is_heavy_command(&drop_options(arguments, &program)),
+        "npx" | "bunx" | "pnpx" => is_heavy_tool(&drop_options(arguments, &program)),
         "node" => drop_options(arguments, "")
             .first()
             .is_some_and(|script| is_heavy_node_file(script)),
@@ -411,7 +442,7 @@ pub fn is_heavy_command(words: &[String]) -> bool {
         "nx" => !first.is_empty() && !first.starts_with('-') && !LIGHT_NX.contains(&first),
         "nest" => first == "build",
         "npm" | "pnpm" | "yarn" | "bun" => is_heavy_package_command(&program, arguments),
-        "uv" | "uvx" => is_heavy_command(find_uv_program(&program, arguments)),
+        "uv" | "uvx" => is_heavy_tool(find_uv_program(&program, arguments)),
         "poe" => drop_known_options(arguments, &POE_OPTIONS_WITH_VALUE, &POE_SWITCHES)
             .first()
             .is_some_and(|task| is_heavy_script(task)),
@@ -422,7 +453,7 @@ pub fn is_heavy_command(words: &[String]) -> bool {
 }
 
 /// Whether an option makes the command run until somebody stops it.
-pub fn is_watcher(words: &[String]) -> bool {
+fn is_watcher(words: &[String]) -> bool {
     let is_watch_option = |word: &String| {
         matches!(
             word.as_str(),
@@ -459,7 +490,7 @@ fn is_heavy_package_command(program: &str, arguments: &[String]) -> bool {
         return false;
     };
     match action.as_str() {
-        "exec" | "dlx" => is_heavy_command(rest),
+        "exec" | "dlx" => is_heavy_tool(rest),
         "test" | "t" | "tst" => true,
         "run" | "run-script" => rest.first().is_some_and(|script| is_heavy_script(script)),
         action => program != "npm" && (is_heavy_script(action) || HEAVY_PROGRAMS.contains(&action)),
@@ -467,7 +498,7 @@ fn is_heavy_package_command(program: &str, arguments: &[String]) -> bool {
 }
 
 /// Find what `uv run`, `uv tool run` or `uvx` runs: the program and its words.
-pub fn find_uv_program<'a>(program: &str, arguments: &'a [String]) -> &'a [String] {
+fn find_uv_program<'a>(program: &str, arguments: &'a [String]) -> &'a [String] {
     let arguments = match arguments {
         _ if program == "uvx" => arguments,
         [first, second, rest @ ..] if first == "tool" && second == "run" => rest,
