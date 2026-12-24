@@ -53,7 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: justmatias/rulepack@v0.25.0
+      - uses: justmatias/rulepack@v0.48.0
         with:
           mode: full
 
