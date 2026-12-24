@@ -23,8 +23,9 @@ More Codex settings folders that get the hook.
 .PARAMETER GeminiConfigDir
 More Gemini CLI settings folders that get the hook.
 
-.PARAMETER Python
-The Python to use. It must be 3.11 or newer.
+.PARAMETER ProgramFolder
+The folder that holds the built programs. Without it, the script uses the `bin` folder
+beside it, which a release has, or else builds the programs with Cargo.
 
 .PARAMETER TaskName
 The name of the login task. Tests change it.
@@ -41,7 +42,7 @@ param(
     [string[]]$ClaudeConfigDir = @(),
     [string[]]$CodexHome = @(),
     [string[]]$GeminiConfigDir = @(),
-    [string]$Python,
+    [string]$ProgramFolder,
     [string]$TaskName = 'Wingate guard',
     [string]$EnvironmentKey = 'HKCU:\Environment'
 )
@@ -49,8 +50,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $destination = Join-Path $env:LOCALAPPDATA 'wingate'
 $binFolder = Join-Path $destination 'bin'
-$venv = Join-Path $destination 'venv'
-$venvPython = Join-Path $venv 'Scripts\python.exe'
+$setup = Join-Path $binFolder 'wingate-setup.exe'
+$programs = 'wingate.exe', 'wingate-hook.exe', 'wingate-guard.exe', 'wingate-guardw.exe', 'wingate-setup.exe'
 $stateFolder = if ($env:WINGATE_HOME) { $env:WINGATE_HOME } else { Join-Path $env:USERPROFILE '.wingate' }
 
 function Invoke-Checked([string]$Program, [string[]]$Arguments) {
@@ -58,17 +59,16 @@ function Invoke-Checked([string]$Program, [string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$Program failed with exit code $LASTEXITCODE" }
 }
 
-function Find-Python {
-    $candidates = if ($Python) { @($Python) } else { @('python', 'py', 'python3') }
-    foreach ($candidate in $candidates) {
-        if (-not (Get-Command $candidate -ErrorAction SilentlyContinue)) { continue }
-        # A broken shim writes errors, which must not stop the search.
-        $ErrorActionPreference = 'Continue'
-        $path = & $candidate -I -c 'import sys; print(sys.executable if sys.version_info >= (3, 11) else 0)' 2>$null
-        $ErrorActionPreference = 'Stop'
-        if ($LASTEXITCODE -eq 0 -and $path -and (Test-Path "$path")) { return "$path" }
+function Find-Programs {
+    if ($ProgramFolder) { return $ProgramFolder }
+    $released = Join-Path $PSScriptRoot 'bin'
+    if (Test-Path $released) { return $released }
+    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+        throw 'There are no built programs here. Download a release, or install Rust from https://rustup.rs to build them.'
     }
-    throw 'Wingate needs Python 3.11 or newer. Pass its path with -Python.'
+    $target = Join-Path $PSScriptRoot 'target'
+    Invoke-Checked cargo @('build', '--release', '--locked', '--manifest-path', (Join-Path $PSScriptRoot 'Cargo.toml'), '--target-dir', $target) | Out-Host
+    return Join-Path $target 'release'
 }
 
 function Stop-Guard {
@@ -76,19 +76,22 @@ function Stop-Guard {
     if ($task) { Stop-ScheduledTask -InputObject $task }
 }
 
-function Install-Program {
-    if (-not (Test-Path $venvPython)) { Invoke-Checked (Find-Python) @('-I', '-m', 'venv', $venv) }
-    $pip = @('-I', '-m', 'pip', '--disable-pip-version-check', 'install', '--quiet')
-    Invoke-Checked $venvPython ($pip + @('--no-deps', '--force-reinstall', $PSScriptRoot))
+function Install-Programs([string]$Source) {
     New-Item -ItemType Directory -Force $binFolder | Out-Null
     Get-ChildItem $binFolder -Filter '*.old' | Remove-Item -ErrorAction SilentlyContinue
-    foreach ($name in 'wingate.exe', 'wingate-hook.exe', 'wingate-guard.exe') {
+    foreach ($name in $programs) {
         $target = Join-Path $binFolder $name
         # Windows can rename a running program, but not overwrite it.
         if (Test-Path $target) { Move-Item $target "$target.$(Get-Random).old" }
-        Copy-Item (Join-Path $venv "Scripts\$name") $target
+        Copy-Item (Join-Path $Source $name) $target
     }
     Get-ChildItem $binFolder -Filter '*.old' | Remove-Item -ErrorAction SilentlyContinue
+}
+
+function Remove-PythonVersion {
+    # Up to version 0.3, Wingate was a Python program. A running command may still use it.
+    $venv = Join-Path $destination 'venv'
+    if (Test-Path $venv) { Remove-Item $venv -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 function Add-ToPath {
@@ -98,25 +101,26 @@ function Add-ToPath {
     if ($folders -contains $binFolder) { return }
     $updated = ($folders + $binFolder) -join ';'
     Set-ItemProperty $EnvironmentKey -Name Path -Value $updated -Type ExpandString
+}
+
+function Save-StateFolder {
+    # A new terminal must use the same folder as the guard. Otherwise `wingate` never
+    # sees that the guard stopped its command.
+    if ($env:WINGATE_HOME) { Set-ItemProperty $EnvironmentKey -Name WINGATE_HOME -Value $stateFolder -Type String }
+}
+
+function Publish-Environment {
     # Setting any variable tells running programs that the environment changed.
     [Environment]::SetEnvironmentVariable('WINGATE_INSTALLER', $null, 'User')
 }
 
 function Add-Settings {
-    New-Item -ItemType Directory -Force $stateFolder | Out-Null
-    $config = Join-Path $stateFolder 'config.json'
-    if (Test-Path $config) { return }
-    Invoke-Checked $venvPython @('-I', '-c', @'
-import dataclasses, json, pathlib, sys
-from wingate.core.state import Settings
-text = json.dumps(dataclasses.asdict(Settings()), indent=2) + chr(10)
-pathlib.Path(sys.argv[1]).write_text(text, newline=chr(10))
-'@, $config)
+    Invoke-Checked $setup @('add-settings', (Join-Path $stateFolder 'config.json')) | Out-Null
 }
 
 function Initialize-Queue {
     # A sandboxed command cannot create the queue's files, so create them now.
-    Invoke-Checked $venvPython @('-I', '-m', 'wingate.runner.cli', 'status') | Out-Null
+    Invoke-Checked (Join-Path $binFolder 'wingate.exe') @('status') | Out-Null
 }
 
 function Set-GuardTask {
@@ -128,10 +132,11 @@ function Set-GuardTask {
     $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
     $task = @{
         TaskName  = $TaskName
-        Action    = New-ScheduledTaskAction -Execute (Join-Path $venv 'Scripts\pythonw.exe') -Argument "-I -m wingate.guard.cli --home `"$stateFolder`""
+        Action    = New-ScheduledTaskAction -Execute (Join-Path $binFolder 'wingate-guardw.exe') -Argument "--home `"$stateFolder`""
         Trigger   = New-ScheduledTaskTrigger -AtLogOn -User $user
         Principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive
-        Settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+        # The default priority, 7, is below that of the tests that the guard has to stop.
+        Settings  = New-ScheduledTaskSettingsSet -Priority 3 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
             -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
     }
     Register-ScheduledTask @task -Force | Out-Null
@@ -140,27 +145,34 @@ function Set-GuardTask {
 
 function Add-Hook([string]$Agent, [string]$File) {
     $hook = Join-Path $binFolder 'wingate-hook.exe'
-    Invoke-Checked $venvPython @('-I', '-m', 'wingate.installer.agent_settings', 'add', $Agent, $File, $hook)
+    Invoke-Checked $setup @('add-hook', $Agent, $File, $hook)
 }
 
+# If this fails, the installed version keeps working.
+$source = Find-Programs
 Stop-Guard
-Install-Program
+Install-Programs $source
 Add-ToPath
+Save-StateFolder
+Publish-Environment
 Add-Settings
 Initialize-Queue
 Set-GuardTask
+Remove-PythonVersion
 if ($ClaudeHook) {
-    $default = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:USERPROFILE '.claude' }
-    foreach ($folder in @($default) + $ClaudeConfigDir) { Add-Hook 'claude' (Join-Path $folder 'settings.json') }
+    $ClaudeConfigDir += if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:USERPROFILE '.claude' }
 }
 if ($CodexHook) {
-    $default = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
-    foreach ($folder in @($default) + $CodexHome) { Add-Hook 'codex' (Join-Path $folder 'hooks.json') }
-    Write-Output 'Codex ignores a new hook until you trust it. Start Codex, type /hooks, review the wingate hook and trust it.'
+    $CodexHome += if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
 }
 if ($GeminiHook) {
     $geminiRoot = if ($env:GEMINI_CLI_HOME) { $env:GEMINI_CLI_HOME } else { $env:USERPROFILE }
-    $default = Join-Path $geminiRoot '.gemini'
-    foreach ($folder in @($default) + $GeminiConfigDir) { Add-Hook 'gemini' (Join-Path $folder 'settings.json') }
+    $GeminiConfigDir += Join-Path $geminiRoot '.gemini'
+}
+foreach ($folder in $ClaudeConfigDir) { Add-Hook 'claude' (Join-Path $folder 'settings.json') }
+foreach ($folder in $CodexHome) { Add-Hook 'codex' (Join-Path $folder 'hooks.json') }
+foreach ($folder in $GeminiConfigDir) { Add-Hook 'gemini' (Join-Path $folder 'settings.json') }
+if ($CodexHome) {
+    Write-Output 'Codex ignores a new hook until you trust it. Start Codex, type /hooks, review the wingate hook and trust it.'
 }
 Write-Output "Installed in $destination. Open a new terminal, then try: wingate status"

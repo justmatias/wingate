@@ -33,11 +33,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $destination = Join-Path $env:LOCALAPPDATA 'wingate'
 $binFolder = Join-Path $destination 'bin'
-$venvPython = Join-Path $destination 'venv\Scripts\python.exe'
+$setup = Join-Path $binFolder 'wingate-setup.exe'
 $stateFolder = if ($env:WINGATE_HOME) { $env:WINGATE_HOME } else { Join-Path $env:USERPROFILE '.wingate' }
 
 function Remove-Hook([string]$File) {
-    & $venvPython -I -m wingate.installer.agent_settings remove $File
+    & $setup remove-hook $File
     if ($LASTEXITCODE -ne 0) { throw "Cannot remove the hook from $File" }
 }
 
@@ -53,7 +53,10 @@ function Remove-FromPath {
 }
 
 # Hooks go first: an agent must never call a program that is gone.
-if (Test-Path $venvPython) {
+if ((Test-Path $destination) -and -not (Test-Path $setup)) {
+    throw 'This installation is from an older version. Run install.ps1 first, then try again.'
+}
+if (Test-Path $setup) {
     $claudeDefault = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:USERPROFILE '.claude' }
     $codexDefault = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
     $geminiRoot = if ($env:GEMINI_CLI_HOME) { $env:GEMINI_CLI_HOME } else { $env:USERPROFILE }
@@ -66,6 +69,9 @@ $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 if ($task) {
     Stop-ScheduledTask -InputObject $task
     Unregister-ScheduledTask -InputObject $task -Confirm:$false
+}
+if ($Purge -and (Test-Path $EnvironmentKey)) {
+    Remove-ItemProperty $EnvironmentKey -Name WINGATE_HOME -ErrorAction SilentlyContinue
 }
 Remove-FromPath
 if (Test-Path $destination) {
