@@ -10,11 +10,9 @@ Wingate lets many AI coding agents work on one Windows PC without using up its m
 
 ## Install
 
-You need Windows on x64 and Python 3.11 or newer. The installer downloads one small build tool, so you need a network connection.
+You need Windows on x64. Download `wingate-windows-x64.zip` from the [latest release](https://github.com/justmatias/wingate/releases/latest), extract it, and run this in its folder:
 
 ```powershell
-git clone https://github.com/justmatias/wingate
-cd wingate
 powershell -ExecutionPolicy Bypass -File install.ps1 -ClaudeHook -CodexHook -GeminiHook
 ```
 
@@ -27,7 +25,9 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -ClaudeHook -CodexHook -Gem
 | `-CodexHome <folder>` | Add the hook to one more Codex folder. |
 | `-GeminiConfigDir <folder>` | Add the hook to one more Gemini CLI `.gemini` folder. |
 | `-NoGuard` | Do not start the guard at login. |
-| `-Python <path>` | Use this Python. |
+| `-ProgramFolder <folder>` | Install the programs that are in this folder. |
+
+To build the programs yourself, install [Rust](https://rustup.rs), clone this repository and run the same command there.
 
 Then open a new terminal. For Codex, also type `/hooks` in Codex, review the Wingate hook and trust it. Codex ignores the hook until you do.
 
@@ -46,6 +46,7 @@ wingate status
 - **To skip it for a whole session:** start the agent with `WINGATE_DISABLE=1` set.
 - **Exit code 75:** the guard stopped the command because memory ran out. It is not a test failure. Retry later.
 - **To see what the guard would stop:** `wingate-guard --once`.
+- **Watchers and servers never wait,** such as `jest --watch` or `nest start`. They do not end by themselves, so they would keep their slot forever.
 
 ## Settings
 
@@ -59,6 +60,7 @@ They are in `%USERPROFILE%\.wingate\config.json` and apply at once. Set `WINGATE
 | `warn_below` | 18 | Log a warning below this RAM % |
 | `kill_below` | 10 | The guard acts below this RAM % |
 | `kill_commit_mb` | 512 | The guard acts below this much free commit (MB) |
+| `kill_min_mb` | 200 | The guard spares a process that uses less than this (MB), counting all the processes it started |
 | `poll_s` | 1 | Seconds between queue checks |
 | `guard_poll_s` | 2 | Seconds between guard checks |
 | `guard_dry_run` | false | The guard only logs what it would stop |
@@ -78,7 +80,9 @@ Measured on a PC with 16 GB of RAM and 16 logical processors. At rest, it had 21
 | `jest`, 8 workers | 2.6 GB | 0.35 GB |
 | `jest`, default workers | 4.8 GB | 0.3 GB |
 
-The last one left 117 MB of commit free on the whole PC. Set `maxWorkers: 2` in your Jest settings: it ran just as fast.
+`kill_min_mb` is just below the smallest of these. Stopping a smaller process breaks its run and frees almost nothing.
+
+`jest` with default workers left 117 MB of commit free on the whole PC. Set `maxWorkers: 2` in your Jest settings: it ran just as fast.
 
 ## Your agent's permissions
 

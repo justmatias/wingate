@@ -1,0 +1,20 @@
+# python-semantic-release sets the version and writes the changelog.
+[semantic_release]
+commit_message = "chore(release): release version {version}"
+allow_zero_version = true
+major_on_zero = false
+version_toml = ["Cargo.toml:package.version"]
+build_command = "cargo update --workspace && git add Cargo.lock"
+
+[semantic_release.branches.main]
+match = "main"
+
+[semantic_release.commit_parser_options]
+allowed_tags = ["build", "chore", "ci", "docs", "feat", "fix", "perf", "refactor", "style", "test"]
+minor_tags = ["feat"]
+patch_tags = ["fix", "perf"]
+# 2 is a patch: types such as docs and chore also bump the version.
+default_bump_level = 2
+
+[semantic_release.remote]
+type = "github"

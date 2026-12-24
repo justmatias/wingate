@@ -2,14 +2,13 @@
 
 ## Set up
 
-You need Windows, Git and [uv](https://docs.astral.sh/uv/).
+You need Windows, Git, [Rust](https://rustup.rs) and [uv](https://docs.astral.sh/uv/), which runs pre-commit.
 
 ```bash
-uv sync --all-groups
-uv run pre-commit install
+uvx pre-commit install
 ```
 
-The second command turns on the checks that run at each commit.
+This turns on the checks that run at each commit.
 
 ## Make a change
 
@@ -18,8 +17,9 @@ The second command turns on the checks that run at each commit.
 3. Run the checks:
 
     ```bash
-    uv run poe lint
-    uv run poe test
+    uvx pre-commit run --all-files
+    cargo clippy --all-targets
+    cargo test
     ```
 
 4. Open a pull request to `main`. Its title must follow [Conventional Commits](https://www.conventionalcommits.org/), such as `fix: handle empty input`.
@@ -28,17 +28,18 @@ The second command turns on the checks that run at each commit.
 
 | Folder | What it holds |
 |---|---|
-| `wingate/core` | What the programs share: settings, logs and every call to Windows |
-| `wingate/runner` | `wingate`: the queue, and running a command |
-| `wingate/hook` | `wingate-hook`: deciding which commands to queue |
-| `wingate/guard` | `wingate-guard`: watching memory |
-| `wingate/installer` | What `install.ps1` uses to edit an agent's settings |
+| `src/shared` | What the programs share: settings, logs and every call to Windows |
+| `src/runner` | `wingate`: the queue, and running a command |
+| `src/hook` | `wingate-hook`: deciding which commands to queue |
+| `src/guard` | `wingate-guard`: watching memory |
+| `src/installer.rs` | `wingate-setup`: what the install scripts use to edit settings files |
+| `src/bin` | One small file for each program |
 
-The other folders may import from `core`, but not from each other. `tests` has the same folders.
+The other folders may use `shared`, but not each other. `tests` has one file for each folder. `wingate-guardw` is the guard without a window, for the login task.
 
 ## Versions
 
-Merging to `main` sets the new version and updates the changelog. Never change the version by hand.
+Merging to `main` sets the new version, updates the changelog and publishes a release. Never change the version by hand.
 
 | Type of change | While the version is 0.x |
 |---|---|
