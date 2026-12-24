@@ -17,7 +17,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          # The types semantic release knows: allowed_tags in pyproject.toml.
+          # The types semantic release knows: allowed_tags in releaserc.toml.
           types: |
             build
             chore

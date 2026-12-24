@@ -10,22 +10,16 @@ permissions:
 
 jobs:
   tests:
-    name: Tests (Python ${{ matrix.python-version }})
+    name: Tests and Clippy
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.11", "3.14"]
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup environment
-        uses: ./.github/actions/setup-python-env
-        with:
-          python-version: ${{ matrix.python-version }}
+      - name: Run Clippy
+        run: cargo clippy --locked --all-targets -- --deny warnings
 
       - name: Run tests
-        run: uv run poe test
+        run: cargo test --locked
 
   static-checks:
     name: Static checks
@@ -36,61 +30,37 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup environment
-        uses: ./.github/actions/setup-python-env
+      - uses: astral-sh/setup-uv@v7
         with:
-          python-version: "3.14"
+          version: '0.13.10'
 
-      # The rulepack job below checks every file.
       - name: Run pre-commit on all files
         env:
-          SKIP: no-commit-to-branch,rulepack-lint
-        run: uv run poe lint
+          SKIP: no-commit-to-branch
+        run: uvx pre-commit run --all-files
 
-  rulepack:
-    name: rulepack
+  security:
+    name: Dependency vulnerability scan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      - uses: justmatias/rulepack@v0.25.0
+      - uses: EmbarkStudios/cargo-deny-action@v2
         with:
-          mode: full
-
-  security:
-    name: Dependency vulnerability scan (Python ${{ matrix.python-version }})
-    # Windows, because pip-audit skips packages that other systems do not install.
-    runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.11", "3.14"]
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Setup environment
-        uses: ./.github/actions/setup-python-env
-        with:
-          python-version: ${{ matrix.python-version }}
-
-      # `pip-audit --local` would audit pip-audit's own environment, not uv.lock.
-      - name: Run pip-audit on the locked dependencies
-        shell: bash
-        run: |
-          requirements="$RUNNER_TEMP/requirements-audit.txt"
-          uv export --locked --all-groups --no-emit-project --format requirements-txt -o "$requirements"
-          uvx pip-audit -r "$requirements" --disable-pip --require-hashes
+          command: check advisories
 
   versioning:
     name: Versioning
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [tests, static-checks, rulepack, security]
+    needs: [tests, static-checks, security]
     permissions:
       contents: write
     concurrency:
       group: versioning
       cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.bump.outputs.tag }}
     steps:
       # The tip of main, not the pushed commit: an earlier run may have added its
       # version commit since. A push made with GITHUB_TOKEN does not start CI again.
@@ -99,20 +69,52 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: Setup environment
-        uses: ./.github/actions/setup-python-env
+      - uses: astral-sh/setup-uv@v7
         with:
-          python-version: "3.14"
+          version: '0.13.10'
 
       - name: Bump the version, update the changelog and tag
+        id: bump
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         # Commits with a nonconventional message bump nothing, so force a patch for them.
         run: |
           bump() {
-            uvx --from python-semantic-release==10.7.0               semantic-release version --no-vcs-release "$@"
+            uvx --from python-semantic-release==10.7.0 \
+              semantic-release --config releaserc.toml version --no-vcs-release "$@"
           }
           bump
           if ! git describe --exact-match --tags HEAD; then
             bump --patch
+          fi
+          echo "tag=$(git describe --exact-match --tags HEAD)" >> "$GITHUB_OUTPUT"
+
+  release:
+    name: Release
+    runs-on: windows-latest
+    needs: versioning
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.versioning.outputs.tag }}
+
+      - name: Build the programs
+        run: cargo build --locked --release
+
+      - name: Publish them with the install scripts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.versioning.outputs.tag }}
+        run: |
+          mkdir -p wingate/bin
+          cp target/release/wingate*.exe wingate/bin/
+          cp install.ps1 uninstall.ps1 README.md LICENSE wingate/
+          7z a wingate-windows-x64.zip wingate
+          # Two merges at once may share one version.
+          if ! gh release view "$TAG"; then
+            gh release create "$TAG" wingate-windows-x64.zip --verify-tag --title "$TAG" \
+              --notes "See [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/CHANGELOG.md)."
           fi
