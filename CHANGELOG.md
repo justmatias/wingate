@@ -2,6 +2,46 @@
 
 <!-- version list -->
 
+## v0.4.0 (2026-12-24)
+
+### Bug Fixes
+
+- Let Windows grow the page file before the guard stops a test
+  ([#24](https://github.com/justmatias/wingate/pull/24),
+  [`1e774fd`](https://github.com/justmatias/wingate/commit/1e774fd0e8c9058c5195aad2f0fe2580b5cd668e))
+
+- Tell the slots of two queues apart ([#22](https://github.com/justmatias/wingate/pull/22),
+  [`8578fe0`](https://github.com/justmatias/wingate/commit/8578fe02719d3f9fafd73eb480de84ffa8e303e6))
+
+### Code Style
+
+- Write the line break in the version text as an escape
+  ([#21](https://github.com/justmatias/wingate/pull/21),
+  [`b62c953`](https://github.com/justmatias/wingate/commit/b62c953dc68d1fce9bf57d3c602fc1a1a4e0a9ca))
+
+### Continuous Integration
+
+- Check, version and release the Rust programs
+  ([#21](https://github.com/justmatias/wingate/pull/21),
+  [`b62c953`](https://github.com/justmatias/wingate/commit/b62c953dc68d1fce9bf57d3c602fc1a1a4e0a9ca))
+
+### Features
+
+- Let commands with variables and redirects wait their turn
+  ([#22](https://github.com/justmatias/wingate/pull/22),
+  [`8578fe0`](https://github.com/justmatias/wingate/commit/8578fe02719d3f9fafd73eb480de84ffa8e303e6))
+
+- Make the hook nine times faster by rewriting it in Rust
+  ([#21](https://github.com/justmatias/wingate/pull/21),
+  [`b62c953`](https://github.com/justmatias/wingate/commit/b62c953dc68d1fce9bf57d3c602fc1a1a4e0a9ca))
+
+- Queue Cargo builds and tests ([#25](https://github.com/justmatias/wingate/pull/25),
+  [`4a8a1b3`](https://github.com/justmatias/wingate/commit/4a8a1b3c77eb3df75f65f67d02312986d9f34b86))
+
+- Rewrite Wingate in Rust ([#21](https://github.com/justmatias/wingate/pull/21),
+  [`b62c953`](https://github.com/justmatias/wingate/commit/b62c953dc68d1fce9bf57d3c602fc1a1a4e0a9ca))
+
+
 ## v0.3.0 (2026-12-14)
 
 ### Features
