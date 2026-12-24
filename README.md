@@ -59,7 +59,7 @@ They are in `%USERPROFILE%\.wingate\config.json` and apply at once. Set `WINGATE
 | `min_commit_mb` | 1500 | Free commit (MB) needed to start |
 | `warn_below` | 18 | Log a warning below this RAM % |
 | `kill_below` | 10 | The guard acts below this RAM % |
-| `kill_commit_mb` | 512 | The guard acts below this much free commit (MB) |
+| `kill_commit_mb` | 128 | The guard acts if free commit stays below this (MB) for 10 seconds |
 | `kill_min_mb` | 200 | The guard spares a process that uses less than this (MB), counting all the processes it started |
 | `poll_s` | 1 | Seconds between queue checks |
 | `guard_poll_s` | 2 | Seconds between guard checks |
@@ -79,6 +79,8 @@ Measured on a PC with 16 GB of RAM and 16 logical processors. At rest, it had 21
 | `jest`, 2 workers | 0.8 GB | 0.4 GB |
 | `jest`, 8 workers | 2.6 GB | 0.35 GB |
 | `jest`, default workers | 4.8 GB | 0.3 GB |
+
+`kill_commit_mb` is low, and the guard waits, because Windows usually makes the page file larger by itself. It does so only when commit is almost gone: on this PC, it added 2.3 GB when 32 MB were free.
 
 `kill_min_mb` is just below the smallest of these. Stopping a smaller process breaks its run and frees almost nothing.
 
@@ -102,6 +104,7 @@ In Codex's sandbox, commands wait in line as usual. They are missing from the lo
 ## Known limits
 
 - Memory can run out between two guard checks.
+- While Windows makes the page file larger, it may refuse memory to some programs.
 - The guard stops one process at a time. If a tool starts many, it may need several rounds.
 - Work handed to a Windows service or a scheduled task is not stopped with its `wingate` command.
 - The queue limits how many commands run, not how big each one is.

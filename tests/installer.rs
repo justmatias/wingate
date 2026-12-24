@@ -6,6 +6,7 @@ use std::process::{Command, Stdio};
 
 use common::{Finished, HOOK, Place, SETUP, WINGATE, read_lines, wait_until};
 use serde_json::{Value, json};
+use wingate::shared::state::Settings;
 
 const AGENTS: [&str; 3] = ["claude", "codex", "gemini"];
 const PROGRAM: &str = r"C:\Users\a b\wingate\bin\wingate-hook.exe";
@@ -192,6 +193,32 @@ fn file_is_kept_when_it_cannot_be_understood() {
         assert_eq!(fs::read_to_string(&path).unwrap(), settings);
     }
     assert_eq!(change_hook(&place, &["wrong"]).code, 2);
+}
+
+/// The installer wrote every default to the file, so a new one must replace the old one.
+#[test]
+fn old_default_is_replaced_and_other_settings_stay() {
+    let place = Place::new();
+    let (path, text) = (place.path("config.json"), place.text("config.json"));
+    let add = || change_hook(&place, &["add-settings", &text]).output;
+    assert!(add().starts_with("updated"));
+    assert_eq!(read(&path), Settings::default().to_json());
+    for (before, after) in [
+        (
+            json!({"slots": 1, "kill_commit_mb": 512, "mine": null}),
+            json!({"slots": 1, "kill_commit_mb": 128, "mine": null}),
+        ),
+        (
+            json!({"kill_commit_mb": 700}),
+            json!({"kill_commit_mb": 700}),
+        ),
+        (json!({}), json!({})),
+    ] {
+        fs::write(&path, before.to_string()).unwrap();
+        add();
+        assert_eq!(read(&path), after);
+        assert!(add().starts_with("already right"));
+    }
 }
 
 /// An installation that shares nothing with the user's own.

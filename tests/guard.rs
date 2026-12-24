@@ -2,7 +2,7 @@ mod common;
 
 use std::cell::Cell;
 use std::process::{Child, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::{GUARD, JEST, Place, copy_fake_node, finish, wait_until};
 use serde_json::json;
@@ -59,14 +59,27 @@ impl FakeTest {
     }
 }
 
-/// Check once with this memory and these processes. Returns the wait in seconds.
-fn check(place: &Place, memory: Memory, candidates: &[Candidate]) -> u64 {
-    let mut guard = Guard::new(&place.home());
-    let settings = Settings::read(&place.home());
-    guard
-        .act(&settings, memory, || Ok(candidates.to_vec()))
-        .unwrap()
-        .as_secs()
+/// A guard whose clock the test sets.
+struct TimedGuard {
+    guard: Guard,
+    start: Instant,
+}
+
+impl TimedGuard {
+    fn new(place: &Place) -> Self {
+        Self {
+            guard: Guard::new(&place.home()),
+            start: Instant::now(),
+        }
+    }
+
+    /// Check some seconds after the start. Returns the wait in seconds.
+    fn check(&mut self, second: u64, memory: Memory, candidates: &[Candidate]) -> u64 {
+        let now = self.start + Duration::from_secs(second);
+        let find = || Ok(candidates.to_vec());
+        let wait = self.guard.act(&Settings::default(), memory, now, find);
+        wait.unwrap().as_secs()
+    }
 }
 
 fn read_events(place: &Place) -> Vec<String> {
@@ -204,20 +217,40 @@ fn second_guard_ends_when_one_is_running() {
 }
 
 #[test]
-fn only_the_first_big_process_stops_when_memory_is_low() {
-    for memory in [LOW_COMMIT, LOW_RAM] {
-        let place = Place::new();
-        let mut target = FakeTest::start(&place, "target", "300");
-        let mut other = FakeTest::start(&place, "other", "300");
-        assert_eq!(check(&place, memory, &[target.find(), other.find()]), 5);
-        assert_eq!(target.0.wait().unwrap().code(), Some(75));
-        assert!(other.is_running());
-        let entry = &place.read_log("guard.jsonl").pop().unwrap();
-        assert_eq!(
-            (&entry["event"], &entry["job"]),
-            (&json!("kill"), &json!(null))
-        );
+fn only_the_first_big_process_stops_when_ram_is_low() {
+    let place = Place::new();
+    let mut target = FakeTest::start(&place, "target", "300");
+    let mut other = FakeTest::start(&place, "other", "300");
+    let candidates = [target.find(), other.find()];
+    assert_eq!(TimedGuard::new(&place).check(0, LOW_RAM, &candidates), 5);
+    assert_eq!(target.0.wait().unwrap().code(), Some(75));
+    assert!(other.is_running());
+    let entry = &place.read_log("guard.jsonl").pop().unwrap();
+    assert_eq!(
+        (&entry["event"], &entry["job"]),
+        (&json!("kill"), &json!(null))
+    );
+}
+
+/// Windows usually makes the page file larger before that.
+#[test]
+fn process_stops_only_when_commit_stays_low() {
+    let place = Place::new();
+    let mut process = FakeTest::start(&place, "started", "300");
+    let candidates = [process.find()];
+    let mut guard = TimedGuard::new(&place);
+    for (second, memory) in [
+        (0, LOW_COMMIT),
+        (9, LOW_COMMIT),
+        (10, PLENTY),
+        (12, LOW_COMMIT),
+        (21, LOW_COMMIT),
+    ] {
+        assert_eq!(guard.check(second, memory, &candidates), 2);
+        assert!(process.is_running(), "after {second} s");
     }
+    assert_eq!(guard.check(22, LOW_COMMIT, &candidates), 5);
+    assert_eq!(process.0.wait().unwrap().code(), Some(75));
 }
 
 /// Test runners such as pytest-xdist keep their memory in processes of their own.
@@ -236,9 +269,12 @@ fn process_counts_as_big_when_its_children_are() {
 fn small_process_is_spared_when_memory_is_low() {
     let place = Place::new();
     let mut small = FakeTest::start(&place, "started", "0");
-    assert_eq!(check(&place, LOW_COMMIT, &[small.find()]), 2);
+    assert_eq!(
+        TimedGuard::new(&place).check(0, LOW_RAM, &[small.find()]),
+        2
+    );
     assert!(small.is_running());
-    assert_eq!(read_events(&place), ["no_candidate"]);
+    assert_eq!(read_events(&place), ["warn", "no_candidate"]);
 }
 
 #[test]
@@ -250,7 +286,7 @@ fn nothing_is_looked_for_when_there_is_plenty_of_memory() {
         Ok(Vec::new())
     };
     let wait = Guard::new(&place.home())
-        .act(&Settings::default(), PLENTY, look)
+        .act(&Settings::default(), PLENTY, Instant::now(), look)
         .unwrap();
     assert_eq!(wait.as_secs(), 2);
     assert!(!has_looked.get());
@@ -262,7 +298,7 @@ fn process_is_spared_when_its_id_was_reused() {
     let mut process = FakeTest::start(&place, "started", "300");
     let mut ended = process.find();
     ended.creation_time -= 1;
-    check(&place, LOW_RAM, &[ended]);
+    TimedGuard::new(&place).check(0, LOW_RAM, &[ended]);
     assert!(process.is_running());
     assert_eq!(read_events(&place), ["warn", "no_candidate"]);
 }
@@ -284,11 +320,8 @@ fn process_is_spared_when_dry_run_is_on() {
 #[test]
 fn warning_is_logged_once_when_memory_stays_low() {
     let place = Place::new();
-    let mut guard = Guard::new(&place.home());
-    for _ in 0..2 {
-        guard
-            .act(&Settings::default(), LOW_RAM, || Ok(Vec::new()))
-            .unwrap();
-    }
+    let mut guard = TimedGuard::new(&place);
+    guard.check(0, LOW_RAM, &[]);
+    guard.check(2, LOW_RAM, &[]);
     assert_eq!(read_events(&place), ["warn", "no_candidate"]);
 }
