@@ -70,6 +70,12 @@ const UV_SWITCHES: [&str; 18] = [
 ];
 const POE_OPTIONS_WITH_VALUE: [&str; 5] = ["--directory", "-C", "--executor", "-e", "--root"];
 const POE_SWITCHES: [&str; 6] = ["--quiet", "-q", "--verbose", "-v", "--ansi", "--no-ansi"];
+// The commands of Cargo that compile, and so need much memory.
+const HEAVY_CARGO_COMMANDS: [&str; 12] = [
+    "build", "b", "check", "c", "clippy", "test", "t", "bench", "doc", "d", "install", "nextest",
+];
+// Options that may come before the command of Cargo, and whose value is the next word.
+const CARGO_OPTIONS_WITH_VALUE: [&str; 4] = ["--color", "--config", "-C", "-Z"];
 // Options of npm and pnpm whose value is the next word.
 const OPTIONS_WITH_VALUE: [&str; 9] = [
     "--filter",
@@ -120,6 +126,8 @@ fn is_endless_command(words: &[String]) -> bool {
     match program.as_str() {
         "npx" | "bunx" | "pnpx" => is_endless_command(&rest),
         "nest" | "nx" | "next" | "vite" => runs_until_stopped(first),
+        // What `cargo run` starts may be a server.
+        "cargo" => matches!(find_cargo_command(arguments), "run" | "r" | "watch"),
         "npm" | "pnpm" | "yarn" | "bun" => match first {
             "exec" | "dlx" => is_endless_command(&rest[1..]),
             "run" | "run-script" => rest.get(1).is_some_and(|script| runs_until_stopped(script)),
@@ -442,6 +450,7 @@ fn is_heavy_tool(words: &[String]) -> bool {
         "nx" => !first.is_empty() && !first.starts_with('-') && !LIGHT_NX.contains(&first),
         "nest" => first == "build",
         "npm" | "pnpm" | "yarn" | "bun" => is_heavy_package_command(&program, arguments),
+        "cargo" => HEAVY_CARGO_COMMANDS.contains(&find_cargo_command(arguments)),
         "uv" | "uvx" => is_heavy_tool(find_uv_program(&program, arguments)),
         "poe" => drop_known_options(arguments, &POE_OPTIONS_WITH_VALUE, &POE_SWITCHES)
             .first()
@@ -495,6 +504,19 @@ fn is_heavy_package_command(program: &str, arguments: &[String]) -> bool {
         "run" | "run-script" => rest.first().is_some_and(|script| is_heavy_script(script)),
         action => program != "npm" && (is_heavy_script(action) || HEAVY_PROGRAMS.contains(&action)),
     }
+}
+
+/// Find the command in `cargo [+toolchain] [options] command`.
+fn find_cargo_command(arguments: &[String]) -> &str {
+    let mut words = arguments.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        if CARGO_OPTIONS_WITH_VALUE.contains(&word) {
+            words.next();
+        } else if !word.starts_with(['-', '+']) {
+            return word;
+        }
+    }
+    ""
 }
 
 /// Find what `uv run`, `uv tool run` or `uvx` runs: the program and its words.

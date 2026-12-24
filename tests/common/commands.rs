@@ -49,6 +49,14 @@ pub const HEAVY_IN_BOTH: &[&str] = &[
     "npx nest build",
     "npm run build:dev",
     "npx tsc --version; npx tsc",
+    "cargo build",
+    "cargo test --locked",
+    "cargo +nightly clippy --all-targets -- -D warnings",
+    "cargo --config net.offline=true check",
+    "cargo -q t",
+    "cargo.exe bench",
+    "cargo nextest run",
+    "cargo install ripgrep",
 ];
 
 /// Heavy in Bash.
@@ -124,6 +132,14 @@ pub const LIGHT_IN_BOTH: &[&str] = &[
     "npx nx serve api",
     "pytest --version",
     "npx tsc --help",
+    "cargo",
+    "cargo fmt --check",
+    "cargo add serde",
+    "cargo metadata",
+    "cargo run",
+    "cargo watch -x test",
+    "cargo --version",
+    "cargo -C build tree",
 ];
 
 /// Light in Bash.
@@ -155,4 +171,6 @@ pub const ENDLESS: &[&str] = &[
     "npx jest; npx nx serve api",
     "npm test; npm run test:watch",
     "npx tsc && npx tsc -w",
+    "cargo build && cargo run",
+    "cargo test; cargo watch -x check",
 ];

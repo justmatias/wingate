@@ -46,7 +46,7 @@ wingate status
 - **To skip it for a whole session:** start the agent with `WINGATE_DISABLE=1` set.
 - **If the guard stops a command** because memory ran out, the agent is told. It is not a test failure. Retry later. A command that you started with `wingate` ends with exit code 75.
 - **To see what the guard would stop:** `wingate-guard --once`.
-- **Watchers and servers never wait,** such as `jest --watch` or `nest start`. They do not end by themselves, so they would keep their slot forever. A command that also starts one, such as `npm run build && npm start`, does not wait either: the agent is told to split it.
+- **Watchers and servers never wait,** such as `jest --watch`, `nest start` or `cargo run`. They do not end by themselves, so they would keep their slot forever. A command that also starts one, such as `npm run build && npm start`, does not wait either: the agent is told to split it.
 
 ## Settings
 
@@ -109,6 +109,7 @@ In Codex's sandbox, commands wait in line as usual. They are missing from the lo
 - Work handed to a Windows service or a scheduled task is not stopped with its `wingate` command.
 - The queue limits how many commands run, not how big each one is.
 - A command keeps its slot until all of it ends, not only its heavy part.
+- The guard stops only processes that run on Node or Python, so it cannot stop a Rust build.
 - Version 1 does not cover WSL, commands inside Docker, other agents' hooks or Windows on ARM.
 
 ## License
