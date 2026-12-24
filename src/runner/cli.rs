@@ -46,12 +46,7 @@ pub fn main() -> i32 {
             return 0;
         }
         ["--version"] => {
-            show(concat!(
-                "wingate ",
-                env!("CARGO_PKG_VERSION"),
-                "
-"
-            ));
+            show(concat!("wingate ", env!("CARGO_PKG_VERSION"), "\n"));
             return 0;
         }
         ["status"] => return show_status(),
