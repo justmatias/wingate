@@ -30,8 +30,9 @@ const CONTEXT: &str = "\
     the line). If memory runs out, wingate-guard may stop it, and you will be told.";
 const ADVICE: &str = "\
     This command has a heavy part, but did not wait in the `wingate` queue, because it also \
-    starts a server or a watcher, which would keep its place forever. Next time, run the heavy \
-    part as a command of its own, so that it waits its turn.";
+    runs something that may not end by itself, such as a server, a watcher or `cargo run`, which \
+    would keep its place forever. Next time, run the heavy part as a command of its own, so that \
+    it waits its turn.";
 
 /// What to do with a command.
 enum Decision {
