@@ -30,6 +30,7 @@ const HOOK_EVENTS: [&str; 5] = [
 ];
 /// Claude asks about each part of a command. This part runs nothing.
 const CLAUDE_RULES: [&str; 2] = ["Bash(wingate hold:*)", "PowerShell(wingate hold:*)"];
+const OLD_KILL_COMMIT_MB: u64 = 512;
 const TIMEOUT_S: u32 = 10;
 const TIMEOUT_MS: u32 = 10_000;
 
@@ -69,13 +70,20 @@ pub fn main() -> i32 {
     }
 }
 
-/// Write the default settings, unless the user already has some.
+/// Write the default settings. If the user already has some, keep them.
 fn add_settings(path: &Path) -> SetupResult<bool> {
-    if path.exists() {
-        return Ok(false);
+    let default = Settings::default().to_json();
+    if !path.exists() {
+        write(path, &default)?;
+        return Ok(true);
     }
-    write(path, &Settings::default().to_json())?;
-    Ok(true)
+    let before = read(path)?;
+    let mut settings = before.clone();
+    // Up to version 0.3, the installer wrote this default to the file.
+    if settings["kill_commit_mb"] == OLD_KILL_COMMIT_MB {
+        settings["kill_commit_mb"] = default["kill_commit_mb"].clone();
+    }
+    write_change(path, &before, &settings)
 }
 
 /// Add our hook, replacing an older one. Return whether the file changed.

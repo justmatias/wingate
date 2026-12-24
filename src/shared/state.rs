@@ -31,7 +31,7 @@ impl Default for Settings {
             min_commit_mb: 1500,
             warn_below: 18,
             kill_below: 10,
-            kill_commit_mb: 512,
+            kill_commit_mb: 128,
             kill_min_mb: 200,
             poll_s: 1.0,
             guard_poll_s: 2.0,
