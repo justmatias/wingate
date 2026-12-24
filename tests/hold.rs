@@ -130,6 +130,18 @@ fn inner_wingate_runs_at_once_when_the_shell_holds_a_slot() {
     assert_eq!(run(&place, BASH, &command).code, 7);
 }
 
+/// The tests of Wingate run inside the queue of whoever runs them.
+#[test]
+fn slot_of_another_queue_does_not_count() {
+    let (outer, inner) = (use_one_slot(), use_one_slot());
+    let command = format!(
+        "wingate hold 1a; export WINGATE_HOME='{}'; wingate hold 2b; wingate status",
+        inner.home().display()
+    );
+    let result = run(&outer, BASH, &command);
+    assert!(result.output.contains("[0] busy"), "{result:?}");
+}
+
 /// `npm run build; start-my-server` may leave the server running on purpose.
 #[test]
 fn process_stays_when_the_shell_leaves_it_running() {
@@ -230,8 +242,7 @@ fn agent_is_told_when_the_guard_stops_its_command() {
         free_percent: 5,
         free_commit_mb: 100,
     };
-    let log = place.home().join("guard.jsonl");
-    assert!(stop_candidate(candidate, memory, &log, false));
+    assert!(stop_candidate(candidate, memory, &place.home(), false));
     assert_eq!(finish(shell).code, 1);
 
     for (agent, event) in [

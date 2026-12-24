@@ -271,8 +271,12 @@ fn process_is_spared_when_its_id_was_reused() {
 fn process_is_spared_when_dry_run_is_on() {
     let place = Place::new();
     let mut process = FakeTest::start(&place, "started", "300");
-    let log = place.home().join("guard.jsonl");
-    assert!(stop_candidate(&process.find(), LOW_RAM, &log, true));
+    assert!(stop_candidate(
+        &process.find(),
+        LOW_RAM,
+        &place.home(),
+        true
+    ));
     assert!(process.is_running());
     assert_eq!(read_events(&place), ["dry_run"]);
 }

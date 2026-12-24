@@ -89,7 +89,7 @@ fn show_status() -> i32 {
 
 fn run_command(home: &Path, command: &StartableCommand) -> io::Result<i32> {
     let cancellation = Cancellation::listen()?;
-    if env::var(HELD_VARIABLE).is_ok_and(|value| value == "1") || is_in_queued_command() {
+    if env::var(HELD_VARIABLE).is_ok_and(|value| value == "1") || is_in_queued_command(home) {
         let process = win32::start_process(&command.executable, &command.command_line, None)?;
         let exit_code = process.wait(&cancellation)?;
         return Ok(exit_code.unwrap_or(CANCELLED_EXIT_CODE).cast_signed());
@@ -135,7 +135,8 @@ fn run_job(
             "waited_s": round(slot.map_or(Duration::ZERO, |slot| slot.waited)),
         }),
     );
-    let exit_code = run_in_job(command, cancellation)?;
+    let job_name = name_job(home, std::process::id());
+    let exit_code = run_in_job(command, &job_name, cancellation)?;
     append_log(
         &log,
         "end",
@@ -147,7 +148,7 @@ fn run_job(
         }),
     );
     Ok(exit_code.map_or(CANCELLED_EXIT_CODE, |exit_code| {
-        apply_guard_decision(&guard_log, guard_log_size, exit_code)
+        apply_guard_decision(&guard_log, guard_log_size, &job_name, exit_code)
     }))
 }
 
@@ -157,10 +158,14 @@ fn round(duration: Duration) -> f64 {
 
 /// Run the command and stop every process it leaves behind. Returns `None` if the
 /// user cancels.
-fn run_in_job(command: &StartableCommand, cancellation: &Cancellation) -> io::Result<Option<u32>> {
+fn run_in_job(
+    command: &StartableCommand,
+    job_name: &str,
+    cancellation: &Cancellation,
+) -> io::Result<Option<u32>> {
     // A `wingate` inside the command must not wait for the slot that this one holds.
     win32::set_variable(HELD_VARIABLE, "1");
-    let job = Job::create(&name_job(std::process::id()))?;
+    let job = Job::create(job_name)?;
     let process = win32::start_process(&command.executable, &command.command_line, Some(&job))?;
     let exit_code = process.wait(cancellation)?;
     let leftover_code = if exit_code.is_some() {
@@ -176,8 +181,8 @@ fn run_in_job(command: &StartableCommand, cancellation: &Cancellation) -> io::Re
     Ok(exit_code)
 }
 
-fn apply_guard_decision(guard_log: &Path, offset: u64, exit_code: u32) -> u32 {
-    let Some(kill) = find_kill(guard_log, offset, &name_job(std::process::id())) else {
+fn apply_guard_decision(guard_log: &Path, offset: u64, job_name: &str, exit_code: u32) -> u32 {
+    let Some(kill) = find_kill(guard_log, offset, job_name) else {
         return exit_code;
     };
     let note = format!(

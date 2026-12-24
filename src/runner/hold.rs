@@ -11,6 +11,7 @@
 use std::env;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::windows::process::CommandExt;
+use std::path::Path;
 use std::process::{self, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -37,7 +38,7 @@ pub fn hold(id: &str) {
 }
 
 fn start_keeper(id: &str) -> io::Result<()> {
-    if is_in_queued_command() {
+    if is_in_queued_command(&find_home()) {
         return Ok(());
     }
     let shells = find_calling_shells()?;
@@ -66,9 +67,10 @@ fn start_keeper(id: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Whether a `wingate` above us already holds a slot for this command.
-pub fn is_in_queued_command() -> bool {
-    OpenedProcess::open(process::id()).is_ok_and(|current| find_queue_process(&current).is_some())
+/// Whether a `wingate` above us already holds a slot of this queue for this command.
+pub fn is_in_queued_command(home: &Path) -> bool {
+    OpenedProcess::open(process::id())
+        .is_ok_and(|current| find_queue_process(&current, home).is_some())
 }
 
 /// Find the shells right above this process, nearest first. Git Bash starts a copy of
@@ -101,7 +103,7 @@ pub fn keep(shells: &[&str]) -> io::Result<()> {
     };
     // The guard finds the command by this job. Unlike the job of `wingate <command>`, it
     // stops nothing: the shell may leave a server running on purpose.
-    let job = Job::create_for_finding(&name_job(process::id()))?;
+    let job = Job::create_for_finding(&name_job(&home, process::id()))?;
     for shell in &shells {
         // The nearest one is a copy that may have ended already.
         let _ = job.add(shell);

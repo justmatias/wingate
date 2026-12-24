@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Lautaro Acosta. MIT License: see LICENSE.
 
 use std::fs;
-use std::path::Path;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{self, Path};
 
 use serde_json::Value;
 
@@ -17,21 +18,28 @@ pub struct Kill {
     pub commit_mb: u64,
 }
 
-pub fn name_job(wingate_process_id: u32) -> String {
-    format!("wingate-job-{wingate_process_id}")
+/// Name the job of a queued command after its queue and its `wingate` process.
+///
+/// Without the queue, a command inside the queue of another folder would look like it
+/// has a slot in this one. The tests of Wingate run like that.
+pub fn name_job(home: &Path, wingate_process_id: u32) -> String {
+    let home = path::absolute(home).unwrap_or_else(|_| home.to_path_buf());
+    let mut hasher = DefaultHasher::new();
+    home.to_string_lossy().to_lowercase().hash(&mut hasher);
+    format!("wingate-job-{:016x}-{wingate_process_id}", hasher.finish())
 }
 
 /// The option of the `wingate` that keeps a slot for `wingate hold <id>`.
 pub const KEEP_OPTION: &str = "--keep-slot-for";
 
-/// Find the `wingate` whose job a process is in: the one that queued its command.
-pub fn find_queue_process(process: &OpenedProcess) -> Option<u32> {
+/// Find the `wingate` that queued the command of a process, in the queue of `home`.
+pub fn find_queue_process(process: &OpenedProcess, home: &Path) -> Option<u32> {
     // A job is named after its `wingate` process, so try every running process.
     list_processes()
         .ok()?
         .iter()
         .map(|entry| entry.process_id)
-        .find(|id| process.is_in_job(&name_job(*id)).unwrap_or(false))
+        .find(|id| process.is_in_job(&name_job(home, *id)).unwrap_or(false))
 }
 
 /// Read the ID that a `wingate` keeps a slot for.

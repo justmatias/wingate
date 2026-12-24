@@ -66,7 +66,7 @@ impl Guard {
                 .iter()
                 .filter(|candidate| candidate.commit_mb >= settings.kill_min_mb)
                 .any(|candidate| {
-                    stop_candidate(candidate, memory, &self.log, settings.guard_dry_run)
+                    stop_candidate(candidate, memory, &self.home, settings.guard_dry_run)
                 });
             if has_stopped_one {
                 return Ok(RECOVERY);

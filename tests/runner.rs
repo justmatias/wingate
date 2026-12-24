@@ -137,12 +137,7 @@ fn exit_code_is_75_when_guard_stops_the_command() {
         free_percent: 5,
         free_commit_mb: 100,
     };
-    assert!(stop_candidate(
-        candidate,
-        memory,
-        &place.home().join("guard.jsonl"),
-        false
-    ));
+    assert!(stop_candidate(candidate, memory, &place.home(), false));
     let result = finish(process);
     assert_eq!(result.code, 75);
     assert!(result.errors.contains("not a test failure"));
@@ -153,7 +148,7 @@ fn exit_code_stays_0_when_command_survives_the_guard() {
     let place = Place::new();
     let process = place.start(&[&HELPER, "ask", &place.text("started")]);
     place.wait_for_process("started");
-    let job = name_job(process.id());
+    let job = name_job(&place.home(), process.id());
     let entry = json!({"event": "kill", "job": job, "process_id": 1, "commit_mb": 2});
     fs::write(place.home().join("guard.jsonl"), format!("{entry}\n")).unwrap();
     let result = finish(process);

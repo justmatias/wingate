@@ -196,20 +196,21 @@ fn read_tree_commit(
 }
 
 /// Stop the candidate, unless Windows gave its ID to another process.
-pub fn stop_candidate(candidate: &Candidate, memory: Memory, log: &Path, dry_run: bool) -> bool {
+pub fn stop_candidate(candidate: &Candidate, memory: Memory, home: &Path, dry_run: bool) -> bool {
+    let log = home.join("guard.jsonl");
     let stop = || {
         let process = OpenedProcess::open_for_stopping(candidate.process_id)?;
         if process.read_creation_time()? != candidate.creation_time {
             return Ok(false);
         }
-        let queue_process = find_queue_process(&process);
+        let queue_process = find_queue_process(&process, home);
         let command: String = candidate.command_line.chars().take(300).collect();
         append_log(
-            log,
+            &log,
             if dry_run { "dry_run" } else { "kill" },
             json!({
                 "process_id": candidate.process_id,
-                "job": queue_process.map(name_job),
+                "job": queue_process.map(|id| name_job(home, id)),
                 "hold": queue_process.and_then(read_hold_id),
                 "commit_mb": candidate.commit_mb,
                 "command": command,
@@ -224,7 +225,7 @@ pub fn stop_candidate(candidate: &Candidate, memory: Memory, log: &Path, dry_run
     };
     stop().unwrap_or_else(|error: io::Error| {
         let details = json!({"process_id": candidate.process_id, "error": error.to_string()});
-        append_log(log, "kill_failed", details);
+        append_log(&log, "kill_failed", details);
         false
     })
 }
