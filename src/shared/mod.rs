@@ -2,7 +2,7 @@
 
 use std::io::{self, Write};
 
-pub mod encoding;
+pub mod errors;
 pub mod kills;
 pub mod programs;
 pub mod state;

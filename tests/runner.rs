@@ -3,18 +3,16 @@ mod common;
 use std::fs;
 use std::io::Write;
 use std::os::windows::process::CommandExt;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::sync::LazyLock;
 
 use common::{
-    HOOK, JEST, Place, WINGATE, copy_fake_node, current_path, finish, helper, is_running,
-    wait_until,
+    JEST, Place, WINGATE, copy_fake_node, current_path, finish, helper, is_running, wait_until,
 };
 use serde_json::json;
 use windows_sys::Win32::System::Console::{CTRL_BREAK_EVENT, GenerateConsoleCtrlEvent};
 use windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP;
 use wingate::guard::processes::{list_candidates, stop_candidate};
-use wingate::shared::encoding::encode_command;
 use wingate::shared::kills::name_job;
 use wingate::shared::win32::Memory;
 
@@ -73,7 +71,6 @@ fn exit_code_tells_why_when_command_cannot_start() {
     let place = Place::new();
     assert_eq!(place.run(&["no-such-command"]).code, 127);
     assert_eq!(place.run(&["--wrong"]).code, 2);
-    assert_eq!(place.run(&["--shell", "bash", "--encoded", "é"]).code, 2);
 }
 
 #[test]
@@ -140,12 +137,7 @@ fn exit_code_is_75_when_guard_stops_the_command() {
         free_percent: 5,
         free_commit_mb: 100,
     };
-    assert!(stop_candidate(
-        candidate,
-        memory,
-        &place.home().join("guard.jsonl"),
-        false
-    ));
+    assert!(stop_candidate(candidate, memory, &place.home(), false));
     let result = finish(process);
     assert_eq!(result.code, 75);
     assert!(result.errors.contains("not a test failure"));
@@ -156,74 +148,12 @@ fn exit_code_stays_0_when_command_survives_the_guard() {
     let place = Place::new();
     let process = place.start(&[&HELPER, "ask", &place.text("started")]);
     place.wait_for_process("started");
-    let job = name_job(process.id());
+    let job = name_job(&place.home(), process.id());
     let entry = json!({"event": "kill", "job": job, "process_id": 1, "commit_mb": 2});
     fs::write(place.home().join("guard.jsonl"), format!("{entry}\n")).unwrap();
     let result = finish(process);
     assert_eq!(result.code, 0);
     assert!(result.errors.contains("output may be missing"));
-}
-
-#[test]
-fn text_survives_when_bash_runs_it() {
-    let command =
-        r#"printf '%s|' /c/x "a  'b'" é '%PATH%' 'x&y^z' '$HOME' 'x\\.y\' 'say "hi"'; exit 7"#;
-    let place = Place::new();
-    let result = place.run(&["--shell", "bash", "--encoded", &encode_command(command)]);
-    assert_eq!(
-        result.output,
-        r#"/c/x|a  'b'|é|%PATH%|x&y^z|$HOME|x\\.y\|say "hi"|"#
-    );
-    assert_eq!(result.code, 7);
-    assert_eq!(place.read_log("log.jsonl")[0]["command"], command);
-}
-
-#[test]
-fn text_survives_when_powershell_runs_it() {
-    let command = "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n\
-        Write-Output '/c/x' \"a  'b'\" 'é' '%PATH%' 'x&y^z' 'say \"hi\"' 'a\\'\n\
-        cmd /c exit 7 # done";
-    let encoded = encode_command(command);
-    let result = Place::new().run(&["--shell", "powershell", "--encoded", &encoded]);
-    let lines: Vec<&str> = result
-        .output
-        .trim_start_matches('\u{feff}')
-        .lines()
-        .collect();
-    assert_eq!(
-        lines,
-        [
-            "/c/x",
-            "a  'b'",
-            "é",
-            "%PATH%",
-            "x&y^z",
-            "say \"hi\"",
-            "a\\"
-        ]
-    );
-    assert_eq!(result.code, 7);
-}
-
-#[test]
-fn exit_code_is_1_when_powershell_command_fails_by_itself() {
-    let encoded = encode_command("Get-Item no-such-item");
-    let result = Place::new().run(&["--shell", "powershell", "--encoded", &encoded]);
-    assert_eq!(result.code, 1);
-}
-
-#[test]
-fn same_shell_is_used_when_shell_is_automatic() {
-    let encoded = encode_command("$PSVersionTable.PSEdition; cmd /c exit 7");
-    let line = format!("& '{WINGATE}' --shell auto --encoded {encoded}; exit $LASTEXITCODE");
-    let result: common::Finished = Place::new()
-        .command("powershell")
-        .args(["-NoProfile", "-Command", &line])
-        .stdin(Stdio::null())
-        .output()
-        .unwrap()
-        .into();
-    assert_eq!((result.code, result.output.trim()), (7, "Desktop"));
 }
 
 /// Make a .cmd file like npx.cmd: it hands its arguments to a program.
@@ -391,53 +321,4 @@ fn queue_works_when_its_folder_is_read_only() {
     change(&["/remove:d", &user, "/t"]);
     assert_eq!(result.code, 7);
     assert!(!result.errors.contains("running without waiting"));
-}
-
-/// The two programs must agree on the command line between them.
-#[test]
-fn rewritten_command_runs_when_shell_receives_it() {
-    let place = Place::new();
-    let script = "npx jest src '; exit 9' || exit 7";
-    let folder = place.path("tools");
-    fs::create_dir(&folder).unwrap();
-    // This `npx` shows its arguments, and fails.
-    fs::write(
-        folder.join("npx"),
-        "#!/bin/sh\nprintf '%s|' \"$@\"\nexit 1\n",
-    )
-    .unwrap();
-    let wingate = WINGATE.rsplit_once('\\').unwrap().0;
-    let path = format!("{};{wingate};{}", folder.display(), current_path());
-    let event = json!({
-        "tool_name": "Bash", "cwd": place.home(), "tool_input": {"command": script},
-    });
-    let mut hook = place
-        .command(HOOK)
-        .arg("claude")
-        .env("PATH", &path)
-        .env("CLAUDE_CONFIG_DIR", place.home())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    hook.stdin
-        .take()
-        .unwrap()
-        .write_all(event.to_string().as_bytes())
-        .unwrap();
-    let answer: serde_json::Value = serde_json::from_str(&finish(hook).output).unwrap();
-    let rewritten = &answer["hookSpecificOutput"]["updatedInput"]["command"];
-    let bash = r"C:\Program Files\Git\bin\bash.exe";
-    let result: common::Finished = place
-        .command(bash)
-        .env("PATH", &path)
-        .args(["-c", rewritten.as_str().unwrap()])
-        .output()
-        .unwrap()
-        .into();
-    assert_eq!(
-        (result.code, result.output.as_str()),
-        (7, "jest|src|; exit 9|"),
-        "{result:?}"
-    );
 }

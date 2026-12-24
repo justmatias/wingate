@@ -80,15 +80,17 @@ fn hook_is_what_each_agent_expects() {
         read(&place.path(&name))["hooks"].take()
     };
     let claude = json!({"type": "command", "command": PROGRAM, "args": ["claude"], "timeout": 10});
+    let claude = json!([{"matcher": "Bash|PowerShell", "hooks": [claude]}]);
     assert_eq!(
         add("claude", PROGRAM),
-        json!({"PreToolUse": [{"matcher": "Bash|PowerShell", "hooks": [claude]}]})
+        json!({"PreToolUse": claude, "PostToolUse": claude, "PostToolUseFailure": claude})
     );
     let codex = format!("& '{PROGRAM}' codex");
     let codex = json!({"type": "command", "command": codex, "timeout": 10});
+    let codex = json!([{"matcher": "Bash", "hooks": [codex]}]);
     assert_eq!(
         add("codex", PROGRAM),
-        json!({"PreToolUse": [{"matcher": "Bash", "hooks": [codex]}]})
+        json!({"PreToolUse": codex, "PostToolUse": codex})
     );
     let gemini = format!("& '{PROGRAM}' gemini");
     let gemini = json!({"type": "command", "command": gemini, "timeout": 10_000});
@@ -101,6 +103,29 @@ fn hook_is_what_each_agent_expects() {
     let simple = add("codex", r"C:\Users\a\wingate-hook.exe");
     let command = &simple["PreToolUse"][0]["hooks"][0]["command"];
     assert_eq!(command, r"C:\Users\a\wingate-hook.exe codex");
+}
+
+/// Claude asks about each part of a command, so the part that waits needs a rule.
+#[test]
+fn claude_rules_are_added_and_removed_with_the_hook() {
+    let place = Place::new();
+    let (path, text) = (place.path("settings.json"), place.text("settings.json"));
+    let ours = ["Bash(wingate hold:*)", "PowerShell(wingate hold:*)"];
+    for (before, during) in [
+        (json!({}), json!({"allow": ours})),
+        (
+            json!({"permissions": {"allow": ["Bash(ls)"], "deny": ["Bash(rm:*)"]}}),
+            json!({"allow": ["Bash(ls)", ours[0], ours[1]], "deny": ["Bash(rm:*)"]}),
+        ),
+    ] {
+        fs::write(&path, before.to_string()).unwrap();
+        for _ in 0..2 {
+            change_hook(&place, &["add-hook", "claude", &text, PROGRAM]);
+            assert_eq!(read(&path)["permissions"], during);
+        }
+        change_hook(&place, &["remove-hook", &text]);
+        assert_eq!(read(&path), before);
+    }
 }
 
 #[test]
@@ -117,7 +142,7 @@ fn nothing_changes_when_hook_is_added_twice() {
 
 #[test]
 fn old_hook_is_replaced_when_program_moves() {
-    for (agent, expected) in [("claude", 1), ("codex", 1), ("gemini", 2)] {
+    for (agent, expected) in [("claude", 3), ("codex", 2), ("gemini", 2)] {
         let place = Place::new();
         let text = place.text("settings.json");
         change_hook(
@@ -127,7 +152,7 @@ fn old_hook_is_replaced_when_program_moves() {
         change_hook(&place, &["add-hook", agent, &text, PROGRAM]);
         let settings = fs::read_to_string(&text).unwrap();
         assert_eq!(settings.matches("wingate-hook.exe").count(), expected);
-        assert!(!settings.contains("old"));
+        assert!(!settings.contains("D:"));
     }
 }
 
@@ -334,7 +359,7 @@ fn nothing_is_duplicated_when_installed_twice() {
     let before = read_everything();
     installation.run_installer(&["-NoGuard", "-ClaudeHook", "-CodexHook", "-GeminiHook"]);
     assert_eq!(read_everything(), before);
-    assert_eq!(installation.count_hooks(), [1, 1, 2]);
+    assert_eq!(installation.count_hooks(), [3, 2, 2]);
 }
 
 #[test]

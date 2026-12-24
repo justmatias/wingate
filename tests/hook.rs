@@ -6,15 +6,13 @@ use std::path::PathBuf;
 use std::process::Stdio;
 
 use common::commands::{
-    HEAVY_IN_BASH, HEAVY_IN_BOTH, HEAVY_IN_POWERSHELL, JOINED_IN_BOTH, LIGHT_IN_BASH,
-    LIGHT_IN_BOTH, LIGHT_IN_POWERSHELL, UNSURE,
+    ENDLESS, HEAVY_IN_BASH, HEAVY_IN_BOTH, HEAVY_IN_POWERSHELL, LIGHT_IN_BASH, LIGHT_IN_BOTH,
+    LIGHT_IN_POWERSHELL,
 };
 use common::{Finished, HOOK, Place, finish, make_path_with_wingate};
 use serde_json::{Value, json};
-use wingate::hook::classify::is_heavy;
-use wingate::hook::safety::has_only_known_parts;
+use wingate::hook::classify::{is_endless, is_heavy};
 use wingate::shared::Shell::{Bash, PowerShell};
-use wingate::shared::encoding::decode_command;
 
 const AGENTS: [&str; 3] = ["claude", "codex", "gemini"];
 
@@ -32,22 +30,18 @@ fn heavy_commands_are_told_from_light_ones() {
     for shell in [Bash, PowerShell] {
         check(HEAVY_IN_BOTH, shell, true);
         check(LIGHT_IN_BOTH, shell, false);
-        check(JOINED_IN_BOTH, shell, true);
+        check(ENDLESS, shell, true);
+        assert!(ENDLESS.iter().all(|command| is_endless(command, shell)));
+        assert!(
+            !HEAVY_IN_BOTH
+                .iter()
+                .any(|command| is_endless(command, shell))
+        );
     }
     check(HEAVY_IN_BASH, Bash, true);
     check(LIGHT_IN_BASH, Bash, false);
     check(HEAVY_IN_POWERSHELL, PowerShell, true);
     check(LIGHT_IN_POWERSHELL, PowerShell, false);
-}
-
-#[test]
-fn command_is_known_only_when_every_part_is() {
-    for command in JOINED_IN_BOTH {
-        assert!(has_only_known_parts(command), "{command:?}");
-    }
-    for command in UNSURE {
-        assert!(!has_only_known_parts(command), "{command:?}");
-    }
 }
 
 /// An agent whose settings are all in one folder.
@@ -60,14 +54,7 @@ struct Agent {
 impl Agent {
     fn new() -> Self {
         let place = Place::new();
-        for folder in [
-            "claude",
-            r"codex\rules",
-            r"gemini\.gemini\policies",
-            "project",
-        ] {
-            fs::create_dir_all(place.path(folder)).unwrap();
-        }
+        fs::create_dir(place.path("project")).unwrap();
         let path = make_path_with_wingate(&place);
         Self {
             place,
@@ -76,24 +63,12 @@ impl Agent {
         }
     }
 
-    fn write(&self, file: &str, text: &str) {
-        let path = self.place.path(file);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
-    }
-
     fn send_text(&self, agent: &str, text: &str) -> Finished {
         let place = &self.place;
         let mut command = place.command(HOOK);
         command
             .arg(agent)
             .env("PATH", &self.path)
-            .env("CLAUDE_CONFIG_DIR", place.path("claude"))
-            .env("CODEX_HOME", place.path("codex"))
-            .env("GEMINI_CLI_HOME", place.path("gemini"))
-            .env("PROGRAMDATA", place.path("system"))
-            // Windows sets PROGRAMFILES to this in every new process.
-            .env("ProgramW6432", place.path("system"))
             .envs(self.variables.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -156,42 +131,70 @@ fn read_command(output: &Value) -> &str {
     input.map_or("", |input| input["command"].as_str().unwrap())
 }
 
-fn decode(output: &Value) -> String {
-    let mut words = read_command(output)
-        .split(' ')
-        .skip_while(|word| *word != "--encoded");
-    decode_command(words.nth(1).unwrap().trim_end_matches(';')).unwrap()
+/// Check that a command is `wingate hold <id>; ` and then the original, as it was.
+fn assert_waits(output: &Value, original: &str) {
+    let (prefix, rest) = read_command(output).split_once("; ").unwrap();
+    let id = prefix.strip_prefix("wingate hold ").unwrap();
+    assert!(id.len() == 8 && id.chars().all(|digit| digit.is_ascii_hexdigit()));
+    assert_eq!(rest, original);
 }
 
 #[test]
-fn command_is_rewritten_when_heavy() {
+fn command_waits_when_a_part_is_heavy() {
     let agent = Agent::new();
-    let claude = agent.ask("claude", "npx jest");
-    assert_eq!(
-        read_command(&claude),
-        "wingate --shell bash --encoded bnB4IGplc3Q= # npx jest [queued]"
-    );
-    // Claude's own approvals must still apply.
-    assert_eq!(claude.get("permissionDecision"), None);
-
-    let codex = agent.ask("codex", "npx jest");
-    let expected = "wingate --shell auto --encoded bnB4IGplc3Q=; exit $LASTEXITCODE \
-                    # npx jest [queued]";
-    assert_eq!(read_command(&codex), expected);
-    assert_eq!(codex["permissionDecision"], "allow");
-
-    let gemini = agent.ask("gemini", "npx jest");
-    assert_eq!(
-        read_command(&gemini),
-        expected.replace("auto", "powershell")
-    );
-    assert_eq!(gemini["hookEventName"], "BeforeTool");
+    for command in [
+        "npx jest",
+        "rm -rf dist && npm run build",
+        "FOO=\"é 'x' ✓ 🎉\"\r\nnpx jest $FOO \"$(cat x)\" > 'a b.txt' 2>&1; echo $?",
+        "cat > a.md <<'EOF'\nnpm test\nEOF\nnpx jest",
+        "npx jest\t| tail -5 # npx jest \\",
+    ] {
+        for name in AGENTS {
+            assert_waits(&agent.ask(name, command), command);
+        }
+    }
+    let input = json!({"command": "npx jest"});
+    assert_waits(&agent.ask_with("claude", "PowerShell", &input), "npx jest");
 }
 
 #[test]
-fn powershell_is_used_when_claude_uses_it() {
-    let output = Agent::new().ask_with("claude", "PowerShell", &json!({"command": "npx jest"}));
-    assert!(read_command(&output).starts_with("wingate --shell powershell "));
+fn approvals_are_left_to_the_agent() {
+    let agent = Agent::new();
+    assert_eq!(
+        agent.ask("claude", "npx jest").get("permissionDecision"),
+        None
+    );
+    // Codex rejects a rewrite without it, and still applies its rules.
+    assert_eq!(
+        agent.ask("codex", "npx jest")["permissionDecision"],
+        "allow"
+    );
+}
+
+#[test]
+fn ids_differ_when_commands_run_at_the_same_time() {
+    let agent = Agent::new();
+    let ask = || read_command(&agent.ask("claude", "npx jest")).to_owned();
+    assert_ne!(ask(), ask());
+}
+
+#[test]
+fn agent_is_advised_when_command_does_not_end() {
+    let agent = Agent::new();
+    for command in ["npm run build && npm start", "param($x); npx jest $x"] {
+        let powershell = json!({"command": command});
+        let claude = agent.ask_with("claude", "PowerShell", &powershell);
+        for output in [claude, agent.ask("codex", command)] {
+            assert_eq!(read_command(&output), "");
+            let context = output["additionalContext"].as_str().unwrap();
+            assert!(context.contains("Next time"));
+        }
+        // Gemini takes advice only after the command.
+        assert_eq!(agent.ask("gemini", command), Value::Null);
+        let output = ask_gemini_after(&agent, command);
+        let context = output["additionalContext"].as_str().unwrap();
+        assert!(context.contains("Next time"));
+    }
 }
 
 #[test]
@@ -209,14 +212,6 @@ fn other_input_is_kept_when_command_is_rewritten() {
 }
 
 #[test]
-fn command_survives_when_encoded() {
-    let command = "cd '/c/a b'\r\nnpx jest \"é 'x'\" 'say ✓ 🎉 %PATH% $HOME\\'";
-    let output = Agent::new().ask("claude", command);
-    assert_eq!(decode(&output), command);
-    assert!(!read_command(&output).contains('\n'));
-}
-
-#[test]
 fn command_is_unchanged_when_it_should_not_wait() {
     let mut agent = Agent::new();
     for command in [
@@ -224,8 +219,6 @@ fn command_is_unchanged_when_it_should_not_wait() {
         "WINGATE_BYPASS=1 npx jest",
         "$env:WINGATE_BYPASS='1'; npx jest",
         "$env:WINGATE_BYPASS = \"1\"; npx jest",
-        // The rewritten command would be too long for Windows.
-        &format!("npx jest {}", "x".repeat(20_000)),
     ] {
         for name in AGENTS {
             assert_eq!(agent.ask(name, command), Value::Null, "{name}");
@@ -237,34 +230,9 @@ fn command_is_unchanged_when_it_should_not_wait() {
     }
     agent.variables = vec![("WINGATE_DISABLE", "1")];
     assert!(!agent.is_queued("claude", "npx jest"));
-    // Without `wingate`, the rewritten command would fail.
+    // Without `wingate`, the prefix would fail.
     agent.variables = vec![("PATH", "")];
     assert!(!agent.is_queued("claude", "npx jest"));
-}
-
-#[test]
-fn agent_is_advised_when_command_has_other_parts() {
-    let agent = Agent::new();
-    let command = "rm -rf dist && npm run build";
-    for name in ["claude", "codex"] {
-        let output = agent.ask(name, command);
-        assert!(
-            output["additionalContext"]
-                .as_str()
-                .unwrap()
-                .contains("Next time")
-        );
-        assert_eq!(read_command(&output), "");
-    }
-    // Gemini takes advice only after the command.
-    assert_eq!(agent.ask("gemini", command), Value::Null);
-    let output = ask_gemini_after(&agent, command);
-    assert!(
-        output["additionalContext"]
-            .as_str()
-            .unwrap()
-            .contains("Next time")
-    );
 }
 
 #[test]
@@ -276,7 +244,7 @@ fn gemini_learns_about_the_queue_after_a_command_waited() {
         after["additionalContext"]
             .as_str()
             .unwrap()
-            .contains("exit code 75")
+            .contains("do not cancel")
     );
     assert_eq!(
         ask_gemini_after(&agent, "grep jest package.json"),
@@ -312,209 +280,4 @@ fn nothing_is_printed_when_event_is_broken() {
     ] {
         assert_eq!(agent.send_text("claude", event).output, "");
     }
-}
-
-#[test]
-fn claude_command_is_unchanged_when_a_rule_may_match() {
-    let agent = Agent::new();
-    for permissions in [
-        json!({"deny": ["Bash(npx jest:*)"]}),
-        json!({"deny": ["Bash(npx jest)"]}),
-        json!({"ask": ["Bash(*jest*)"]}),
-        json!({"ask": ["Bash(npx * src)"]}),
-        json!({"deny": ["Bash"]}),
-        json!({"deny": ["Read(./secrets/**)"]}),
-        json!({"deny": ["Edit(**)"]}),
-        json!({"deny": 1}),
-        json!({"deny": [1]}),
-        json!({"deny": ["*"]}),
-        json!({"deny": ["Read(.en[v])"]}),
-    ] {
-        agent.write(
-            r"claude\settings.json",
-            &json!({"permissions": permissions}).to_string(),
-        );
-        assert!(
-            !agent.is_queued("claude", "npx 'jest' ./secrets/a src"),
-            "{permissions}"
-        );
-    }
-    let log = agent.place.read_log("log.jsonl");
-    assert!(
-        log.iter()
-            .all(|line| line["event"] == "left_to_agent_rules")
-    );
-    for text in ["{", "[]", r#"{"permissions": 1}"#] {
-        agent.write(r"claude\settings.json", text);
-        assert!(!agent.is_queued("claude", "npx jest"), "{text}");
-    }
-}
-
-#[test]
-fn claude_command_is_queued_when_no_rule_matches() {
-    let agent = Agent::new();
-    let permissions = json!({
-        "allow": ["Bash(npx jest:*)"],
-        "deny": ["Bash(rm:*)", "Bash(git push *)", "mcp__x__y", "Read(./.env)", "WebFetch",
-                 "PowerShell(npx jest)"],
-        "ask": null,
-    });
-    agent.write(
-        r"claude\settings.json",
-        &json!({"permissions": permissions}).to_string(),
-    );
-    // `form` ends with `rm`, but it is not the program `rm`.
-    assert!(agent.is_queued("claude", "npx jest form.test.ts"));
-    let output = agent.ask_with("claude", "PowerShell", &json!({"command": "npx jest"}));
-    assert_eq!(read_command(&output), "");
-}
-
-#[test]
-fn claude_rule_is_found_when_it_is_in_another_place() {
-    let rule = json!({"permissions": {"deny": ["Bash(npx jest)"]}}).to_string();
-    for file in [
-        r"claude\remote-settings.json",
-        r"system\ClaudeCode\managed-settings.json",
-        r"system\ClaudeCode\managed-settings.d\a.json",
-        r"project\.claude\settings.json",
-        r"project\.claude\settings.local.json",
-        r".claude\settings.json",
-    ] {
-        let agent = Agent::new();
-        assert!(agent.is_queued("claude", "npx jest"));
-        agent.write(file, &rule);
-        assert!(!agent.is_queued("claude", "npx jest"), "{file}");
-    }
-}
-
-#[test]
-fn codex_command_is_unchanged_when_a_rule_may_match() {
-    let agent = Agent::new();
-    for rule in [
-        r#"prefix_rule(pattern=["npx", "jest"], decision="forbidden")"#,
-        r#"prefix_rule(pattern=["npx", ["tsc", "jest"]], decision="prompt")"#,
-        r#"prefix_rule(["npx", "jest"], "forbidden")"#,
-        r#"prefix_rule(pattern=words, decision="prompt")"#,
-        r#"prefix_rule(pattern=["npx", word], decision=choice)"#,
-        "not a rule (",
-    ] {
-        agent.write(r"codex\rules\default.rules", rule);
-        assert!(!agent.is_queued("codex", "npx jest"), "{rule}");
-    }
-}
-
-#[test]
-fn codex_command_is_queued_when_no_rule_matches() {
-    let agent = Agent::new();
-    agent.write(
-        r"codex\rules\default.rules",
-        r#"
-prefix_rule(pattern=["npx", "jest"], decision="allow")
-prefix_rule(pattern=["npx", "jest"])
-prefix_rule(pattern=["rm"], decision="forbidden")
-"#,
-    );
-    assert!(agent.is_queued("codex", "npx jest form.test.ts"));
-}
-
-#[test]
-fn codex_rule_is_found_when_it_is_in_another_place() {
-    let rule = r#"prefix_rule(pattern=["npx"], decision="prompt")"#;
-    for (file, text) in [
-        (r"project\.codex\rules\a.rules", rule),
-        (r".codex\rules\a.rules", rule),
-        (r"system\OpenAI\Codex\rules\a.rules", rule),
-        (
-            r"system\OpenAI\Codex\requirements.toml",
-            "[rules]\nprefix_rules = []",
-        ),
-    ] {
-        let agent = Agent::new();
-        assert!(agent.is_queued("codex", "npx jest"));
-        agent.write(file, text);
-        assert!(!agent.is_queued("codex", "npx jest"), "{file}");
-    }
-}
-
-#[test]
-fn gemini_command_is_unchanged_when_a_policy_may_match() {
-    let agent = Agent::new();
-    let shell = "toolName = \"run_shell_command\"";
-    for rule in [
-        format!("{shell}\ncommandPrefix = \"npx jest\"\ndecision = \"deny\""),
-        format!("{shell}\ncommandPrefix = [\"git push\", \"npx jest\"]\ndecision = \"ask_user\""),
-        format!("{shell}\ncommandRegex = 'npx\\s+jest'\ndecision = \"deny\""),
-        format!("{shell}\nargsPattern = \"jest\"\ndecision = \"ask_user\""),
-        format!("{shell}\nargsPattern = '\"command\":\"npx'\ndecision = \"ask_user\""),
-        format!("{shell}\ncommandRegex = \"[\"\ndecision = \"deny\""),
-        "toolName = \"*\"\ndecision = \"deny\"".into(),
-        "toolName = \"run_[a-z]*\"\ndecision = \"deny\"".into(),
-        "decision = \"ask_user\"".into(),
-        "toolName = [\"read_file\", \"run_shell_command\"]\ndecision = \"deny\"".into(),
-        "broken".into(),
-    ] {
-        agent.write(
-            r"gemini\.gemini\policies\a.toml",
-            &format!("[[rule]]\n{rule}\n"),
-        );
-        assert!(!agent.is_queued("gemini", "npx jest"), "{rule}");
-    }
-}
-
-#[test]
-fn gemini_command_is_queued_when_no_policy_matches() {
-    let agent = Agent::new();
-    agent.write(
-        r"gemini\.gemini\policies\a.toml",
-        r#"
-[[rule]]
-toolName = "run_shell_command"
-commandPrefix = "npx jest"
-decision = "allow"
-
-[[rule]]
-toolName = "read_*"
-decision = "deny"
-
-[[rule]]
-toolName = "run_shell_command"
-commandPrefix = "rm"
-decision = "deny"
-"#,
-    );
-    let settings = json!({
-        "tools": {"core": ["run_shell_command"], "exclude": ["run_shell_command(git push)"]},
-    });
-    agent.write(r"gemini\.gemini\settings.json", &settings.to_string());
-    assert!(agent.is_queued("gemini", "npx jest form.test.ts"));
-}
-
-#[test]
-fn gemini_command_is_unchanged_when_settings_forbid_it() {
-    let agent = Agent::new();
-    for settings in [
-        json!({"tools": {"exclude": ["run_shell_command(npx jest)"]}}),
-        json!({"tools": {"exclude": ["run_shell_command"]}}),
-        json!({"excludeTools": ["ShellTool(npx jest)"]}),
-        json!({"tools": {"core": ["run_shell_command(git)"]}}),
-        json!({"tools": {"core": ["read_file"]}}),
-        json!({"tools": {"exclude": [1]}}),
-        json!({"tools": 1}),
-    ] {
-        agent.write(r"gemini\.gemini\settings.json", &settings.to_string());
-        assert!(!agent.is_queued("gemini", "npx jest"), "{settings}");
-    }
-}
-
-#[test]
-fn gemini_rule_is_found_when_command_runs_in_another_folder() {
-    let agent = Agent::new();
-    let settings = json!({"excludeTools": ["run_shell_command"]});
-    agent.write(r"other\.gemini\settings.json", &settings.to_string());
-    let ask = |folder: &str| {
-        let input = json!({"command": "npx jest", "dir_path": folder});
-        read_command(&agent.ask_with("gemini", "run_shell_command", &input)).to_owned()
-    };
-    assert_ne!(ask("app"), "");
-    assert_eq!(ask(r"..\other\app"), "");
 }

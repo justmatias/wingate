@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::json;
 
-use crate::shared::kills::{CUT_SHORT_EXIT_CODE, name_job};
+use crate::shared::kills::{CUT_SHORT_EXIT_CODE, find_queue_process, name_job, read_hold_id};
 use crate::shared::state::append_log;
 use crate::shared::win32::{self, Memory, OpenedProcess, ProcessEntry};
 
@@ -196,19 +196,22 @@ fn read_tree_commit(
 }
 
 /// Stop the candidate, unless Windows gave its ID to another process.
-pub fn stop_candidate(candidate: &Candidate, memory: Memory, log: &Path, dry_run: bool) -> bool {
+pub fn stop_candidate(candidate: &Candidate, memory: Memory, home: &Path, dry_run: bool) -> bool {
+    let log = home.join("guard.jsonl");
     let stop = || {
         let process = OpenedProcess::open_for_stopping(candidate.process_id)?;
         if process.read_creation_time()? != candidate.creation_time {
             return Ok(false);
         }
+        let queue_process = find_queue_process(&process, home);
         let command: String = candidate.command_line.chars().take(300).collect();
         append_log(
-            log,
+            &log,
             if dry_run { "dry_run" } else { "kill" },
             json!({
                 "process_id": candidate.process_id,
-                "job": find_job(&process),
+                "job": queue_process.map(|id| name_job(home, id)),
+                "hold": queue_process.and_then(read_hold_id),
                 "commit_mb": candidate.commit_mb,
                 "command": command,
                 "free_percent": memory.free_percent,
@@ -222,18 +225,7 @@ pub fn stop_candidate(candidate: &Candidate, memory: Memory, log: &Path, dry_run
     };
     stop().unwrap_or_else(|error: io::Error| {
         let details = json!({"process_id": candidate.process_id, "error": error.to_string()});
-        append_log(log, "kill_failed", details);
+        append_log(&log, "kill_failed", details);
         false
     })
-}
-
-/// Find the queued command that a process belongs to. The process must be stopped even
-/// if this fails.
-fn find_job(process: &OpenedProcess) -> Option<String> {
-    // A job is named after its `wingate` process, so try every running process.
-    win32::list_processes()
-        .ok()?
-        .iter()
-        .map(|entry| name_job(entry.process_id))
-        .find(|job| process.is_in_job(job).unwrap_or(false))
 }
